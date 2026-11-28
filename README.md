@@ -1,4 +1,4 @@
-# Siskiyou Score
+# Highway Score
 
 The Sierra passes, read as aleatoric music.
 
