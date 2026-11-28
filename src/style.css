@@ -55,7 +55,7 @@ main {
   display: block;
   width: 100%;
   height: auto;
-  aspect-ratio: 320 / 260;
+  aspect-ratio: 16 / 9;
   cursor: crosshair;
   touch-action: none;
 }
@@ -97,7 +97,7 @@ button { font: inherit; cursor: pointer; }
   border-radius: 4px; background: none; overflow: hidden; position: relative;
 }
 .strip button[aria-current="true"] { border-color: var(--accent); }
-.strip img { display: block; width: 100%; aspect-ratio: 320 / 260; object-fit: cover; background: var(--meter-bg); }
+.strip img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; background: var(--meter-bg); }
 .strip span {
   position: absolute; right: 3px; bottom: 3px; font-size: 10px; color: #fff;
   background: rgba(0, 0, 0, 0.55); padding: 0 4px; border-radius: 3px;

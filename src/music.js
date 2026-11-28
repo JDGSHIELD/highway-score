@@ -19,11 +19,12 @@ const midiHz = (m) => 440 * 2 ** ((m - 69) / 12);
 const TAU = {
   brightness: 20, saturation: 12, warmth: 20, contrast: 15,
   sky: 20, snow: 15, green: 25, change: 3,
+  traffic: 20, speed: 10,
 };
 
 export class Score {
   constructor() {
-    this.f = { brightness: 0.5, saturation: 0.15, warmth: 0.5, contrast: 0.5, sky: 0.5, snow: 0, green: 0.2, change: 0 };
+    this.f = { brightness: 0.5, saturation: 0.15, warmth: 0.5, contrast: 0.5, sky: 0.5, snow: 0, green: 0.2, change: 0, traffic: 0, speed: 0 };
     this.tonic = 40;
     this.modeIndex = 1;
     this.degree = 0;
@@ -39,7 +40,7 @@ export class Score {
 
   setCamera(cam) {
     // Elevation sets the tonic: driving up the pass raises the key.
-    this.tonic = 36 + Math.round(clamp(cam.elevation / 4000) * 11);
+    this.tonic = 36 + Math.round(clamp((cam.elevation - 3000) / 4500) * 11);
     if (this.built) {
       this.droneRoot.frequency.rampTo(midiHz(this.tonic), 8);
       this.droneFifth.frequency.rampTo(midiHz(this.tonic + 7), 8);
@@ -83,6 +84,14 @@ export class Score {
       modulationEnvelope: { attack: 0.004, decay: 0.9, sustain: 0, release: 0.8 },
       volume: -18,
     }).connect(this.bellPan);
+
+    // Low voice for trucks and other big vehicles.
+    this.bass = new Tone.PolySynth(Tone.Synth, {
+      maxPolyphony: 6,
+      oscillator: { type: 'triangle' },
+      envelope: { attack: 0.08, decay: 3, sustain: 0.2, release: 4 },
+      volume: -14,
+    }).connect(this.lowpass);
 
     // Air: wind for haze, fog and snow.
     this.airGain = new Tone.Gain(0).connect(this.reverb);
@@ -131,8 +140,8 @@ export class Score {
     this.reverb.wet.rampTo(lerp(0.3, 0.75, haze), 2);
     this.airGain.gain.rampTo(haze * 0.05 + f.snow * 0.12, 2);
 
-    // Sky lifts the pad; forest thickens the drone's fifth.
-    this.padGain.gain.rampTo(lerp(0.35, 0.9, f.sky), 2);
+    // Sky and traffic lift the pad; forest thickens the drone's fifth.
+    this.padGain.gain.rampTo(lerp(0.35, 0.95, 0.5 * f.sky + 0.5 * f.traffic), 2);
     this.fifthGain.gain.rampTo(lerp(0.2, 0.9, f.green), 3);
     this.droneGain.gain.rampTo(this.night ? 1.1 : 0.85, 4);
 
@@ -166,7 +175,8 @@ export class Score {
 
     const base = this.tonic + 12;
     const notes = degrees.map((x) => Tone.Frequency(this.degreeToMidi(x, base), 'midi').toNote());
-    const next = (10 + Math.random() * 18) * (this.night ? 1.4 : 1);
+    // Faster traffic moves the harmony along faster.
+    const next = lerp(26, 9, f.speed) * (0.7 + Math.random() * 0.6) * (this.night ? 1.4 : 1);
     this.pad.triggerAttackRelease(notes, next + 2, Tone.now() + 0.05, 0.5);
     this.chordTimer = setTimeout(() => this.chordLoop(), next * 1000);
   }
@@ -175,7 +185,8 @@ export class Score {
     if (!this.playing) return;
     const f = this.f;
     const activity = clamp(0.3 * clamp(f.saturation * 2.5) + 0.2 * f.contrast + 0.35 * f.change + 0.15 * f.brightness);
-    const wait = lerp(7, 0.7, activity) * (0.5 + Math.random());
+    // When cars are playing the melody, the reader steps back.
+    const wait = lerp(7, 0.9, activity) * (0.5 + Math.random()) * lerp(1, 2.5, f.traffic);
 
     const px = this.sampler?.();
     if (px) this.ring(px);
@@ -202,6 +213,34 @@ export class Score {
     if (Math.random() < this.f.snow * 0.5) {
       this.bells.triggerAttackRelease(Tone.Frequency(midi + 12, 'midi').toNote(), 1.5, t + 0.18, vel * 0.5);
     }
-    this.onNote?.({ ...px, vel, midi });
+    this.onNote?.({ ...px, vel, midi, source: 'reader' });
+  }
+
+  // One note per vehicle, the moment it's recognized.
+  vehicle(v) {
+    if (!this.playing) return;
+    const colorful = v.s >= 0.22;
+    // Color picks the degree; white, gray and black cars play from lightness.
+    let deg = colorful ? Math.floor((v.h / 360) * 7) : Math.floor(v.l * 6.99);
+    // Bigger (or closer) vehicles sit lower.
+    const size = clamp(Math.log2(v.area / 16) / 6);
+    const octave = size > 0.75 ? 0 : size > 0.4 ? 1 : 2;
+    deg += octave * 7;
+    // Speed: fast is short and bright, slow is long and soft.
+    const speed = clamp(v.speed / 60);
+    const dur = lerp(3, 0.5, speed);
+    let vel = lerp(0.25, 0.7, speed) * (colorful ? 1 : 0.75);
+    if (this.night) vel *= 0.8;
+
+    const t = Tone.now() + 0.03;
+    const midi = this.degreeToMidi(deg, this.tonic + 12);
+    const note = Tone.Frequency(midi, 'midi').toNote();
+    if (octave === 0 && size > 0.85) {
+      this.bass.triggerAttackRelease(Tone.Frequency(midi - 12, 'midi').toNote(), dur + 1, t, vel);
+    } else {
+      this.bellPan.pan.rampTo((v.x / 320) * 1.6 - 0.8, 0.05);
+      this.bells.triggerAttackRelease(note, dur, t, vel);
+    }
+    this.onNote?.({ ...v, vel, midi, note, source: 'vehicle' });
   }
 }

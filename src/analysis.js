@@ -1,23 +1,19 @@
 // Reads a Caltrans frame (plus anything painted on it) and turns it into
 // a handful of slow-moving features between 0 and 1.
 
+// Everything is analyzed at 320x180 (16:9, like the live video).
 export const W = 320;
-export const H = 260;
+export const H = 180;
 
-// Caltrans burns text into every frame: the camera name (top left), the
-// logo (top right) and the timestamp bar (bottom). Those pixels never mean
-// anything about the road, so the analysis skips them.
-const MASKS = [
-  [0, 0, 165, 54],
-  [262, 0, W, 44],
-  [0, H - 24, W, H],
-];
-const masked = new Uint8Array(W * H);
+// Caltrans burns the camera name into the top-left of every frame. Those
+// pixels never mean anything about the road, so the analysis skips them.
+const MASKS = [[0, 0, 185, 50]];
+export const masked = new Uint8Array(W * H);
 for (const [x0, y0, x1, y1] of MASKS) {
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) masked[y * W + x] = 1;
 }
 
-export const READABLE = { x0: 4, x1: W - 4, y0: 56, y1: H - 28 };
+export const READABLE = { x0: 4, x1: W - 4, y0: 54, y1: H - 4 };
 
 const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
 
@@ -36,7 +32,7 @@ export function hsv(r, g, b) {
   return { h, s: max === 0 ? 0 : d / max, v: max / 255 };
 }
 
-const luma = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+export const luma = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
 export function analyze(data, prev) {
   const px = data.data;

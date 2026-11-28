@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "hls.js": "1.6.19",
     "tone": "15.1.22"
   },
   "devDependencies": {

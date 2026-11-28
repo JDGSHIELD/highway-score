@@ -4,19 +4,19 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Siskiyou Score</title>
-    <meta name="description" content="Interstate 5 through the Siskiyou mountains, read as music from live Caltrans cameras." />
+    <meta name="description" content="The Sierra passes, read as music from live Caltrans video." />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
     <header>
       <h1>Siskiyou Score</h1>
-      <p class="sub">Interstate 5, read as music. Live Caltrans cameras from the Oregon line down to Red Bluff.</p>
+      <p class="sub">The Sierra passes, read as music. Live Caltrans video from Donner Pass, Echo Summit and Lake Tahoe.</p>
     </header>
 
     <main>
       <section class="stage">
         <div class="frame">
-          <canvas id="view" width="960" height="780" aria-label="Camera image with painting layer"></canvas>
+          <canvas id="view" width="960" height="540" aria-label="Camera image with painting layer"></canvas>
           <div id="status" class="status">Loading cameras…</div>
         </div>
 
@@ -26,11 +26,12 @@
           <button id="eraser" class="ghost">Eraser</button>
           <button id="clear" class="ghost">Clear</button>
           <label class="check"><input id="fade" type="checkbox" checked /> Paint fades</label>
+          <label class="check"><input id="show-sight" type="checkbox" checked /> Show what it sees</label>
         </div>
 
         <div class="history">
           <div class="history-head">
-            <span>The last few hours</span>
+            <span>The last three hours</span>
             <span>
               <button id="drift" class="ghost">Drift through them</button>
               <button id="live" class="ghost" hidden>Back to live</button>
@@ -54,15 +55,15 @@
 
         <details>
           <summary>How it works</summary>
-          <p>The camera image is the score. Slow features, like light, color, haze and snow, set the key, mode, filter and reverb. They're smoothed over tens of seconds, so the music drifts the way weather does.</p>
-          <p>A reader wanders across the picture. Each time it plays, it takes the color under it: hue chooses the note in the current mode, lightness chooses the octave, and its position chooses left or right.</p>
-          <p>The camera's elevation sets the key, so moving up the pass raises the music. A new Caltrans photo arrives every 5 to 15 minutes and turns the page.</p>
-          <p>Paint on the picture and the music hears your paint as part of the road.</p>
+          <p>The live video is the score. Slow features, like light, color, haze and snow, set the key, mode, filter and reverb. They're smoothed over tens of seconds, so the music drifts the way weather does.</p>
+          <p>Each vehicle plays one note when it's recognized. Its color picks the note in the current mode, its size picks the register (trucks go low), its speed sets how short and bright the note is, and its position sets left or right. A box marks each vehicle being followed.</p>
+          <p>A reader wanders across the picture too, playing the color under it now and then, so an empty road at 3am still makes quiet music.</p>
+          <p>The camera's elevation sets the key: the higher the pass, the higher the music. Paint on the picture and the music hears your paint as part of the road.</p>
         </details>
       </aside>
     </main>
 
-    <footer>Images: <a href="https://cwwp2.dot.ca.gov/" target="_blank" rel="noopener">Caltrans CWWP2</a>, District 2.</footer>
+    <footer>Images: <a href="https://cwwp2.dot.ca.gov/" target="_blank" rel="noopener">Caltrans CWWP2</a>, District 3.</footer>
 
     <script type="module" src="/src/main.js"></script>
   </body>
