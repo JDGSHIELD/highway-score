@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Siskiyou Score</title>
+    <meta name="description" content="Interstate 5 through the Siskiyou mountains, read as music from live Caltrans cameras." />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Siskiyou Score</h1>
+      <p class="sub">Interstate 5, read as music. Live Caltrans cameras from the Oregon line down to Red Bluff.</p>
+    </header>
+
+    <main>
+      <section class="stage">
+        <div class="frame">
+          <canvas id="view" width="960" height="780" aria-label="Camera image with painting layer"></canvas>
+          <div id="status" class="status">Loading cameras…</div>
+        </div>
+
+        <div class="tools" aria-label="Paint tools">
+          <div class="swatches" id="swatches"></div>
+          <label class="size">Brush <input id="brush-size" type="range" min="2" max="40" value="10" /></label>
+          <button id="eraser" class="ghost">Eraser</button>
+          <button id="clear" class="ghost">Clear</button>
+          <label class="check"><input id="fade" type="checkbox" checked /> Paint fades</label>
+        </div>
+
+        <div class="history">
+          <div class="history-head">
+            <span>The last few hours</span>
+            <span>
+              <button id="drift" class="ghost">Drift through them</button>
+              <button id="live" class="ghost" hidden>Back to live</button>
+            </span>
+          </div>
+          <div class="strip" id="strip"></div>
+        </div>
+      </section>
+
+      <aside class="panel">
+        <label class="field">
+          <span>Camera</span>
+          <select id="camera"></select>
+        </label>
+        <div class="camera-meta" id="camera-meta"></div>
+
+        <button id="listen" class="listen" disabled>Listen</button>
+        <div class="key"><span>Key</span><strong id="key">–</strong></div>
+
+        <div class="meters" id="meters"></div>
+
+        <details>
+          <summary>How it works</summary>
+          <p>The camera image is the score. Slow features, like light, color, haze and snow, set the key, mode, filter and reverb. They're smoothed over tens of seconds, so the music drifts the way weather does.</p>
+          <p>A reader wanders across the picture. Each time it plays, it takes the color under it: hue chooses the note in the current mode, lightness chooses the octave, and its position chooses left or right.</p>
+          <p>The camera's elevation sets the key, so moving up the pass raises the music. A new Caltrans photo arrives every 5 to 15 minutes and turns the page.</p>
+          <p>Paint on the picture and the music hears your paint as part of the road.</p>
+        </details>
+      </aside>
+    </main>
+
+    <footer>Images: <a href="https://cwwp2.dot.ca.gov/" target="_blank" rel="noopener">Caltrans CWWP2</a>, District 2.</footer>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
