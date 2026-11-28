@@ -20,12 +20,18 @@
           <div id="status" class="status">Loading cameras…</div>
         </div>
 
-        <div class="tools" aria-label="Paint tools">
+        <div class="tools" aria-label="Drawing tools">
+          <div class="segmented" role="group" aria-label="What to draw">
+            <button id="tool-paint" aria-pressed="true">Paint</button>
+            <button id="tool-zones" aria-pressed="false">Zones</button>
+          </div>
           <div class="swatches" id="swatches"></div>
+          <div class="zone-swatches" id="zone-swatches" hidden></div>
           <label class="size">Brush <input id="brush-size" type="range" min="2" max="40" value="10" /></label>
           <button id="eraser" class="ghost">Eraser</button>
           <button id="clear" class="ghost">Clear</button>
-          <label class="check"><input id="fade" type="checkbox" checked /> Paint fades</label>
+          <button id="reset-zones" class="ghost" hidden>Reset zones</button>
+          <label class="check" id="fade-wrap"><input id="fade" type="checkbox" checked /> Paint fades</label>
           <label class="check"><input id="show-sight" type="checkbox" checked /> Show what it sees</label>
         </div>
 
@@ -51,14 +57,19 @@
         <button id="listen" class="listen" disabled>Listen</button>
         <div class="key"><span>Key</span><strong id="key">–</strong></div>
 
+        <h2>Zones</h2>
+        <div class="zone-list" id="zone-list"></div>
+
+        <h2>Weather</h2>
         <div class="meters" id="meters"></div>
 
         <details>
           <summary>How it works</summary>
-          <p>The live video is the score. Slow features, like light, color, haze and snow, set the key, mode, filter and reverb. They're smoothed over tens of seconds, so the music drifts the way weather does.</p>
-          <p>Each vehicle plays one note when it's recognized. Its color picks the note in the current mode, its size picks the register (trucks go low), its speed sets how short and bright the note is, and its position sets left or right. A box marks each vehicle being followed.</p>
-          <p>A reader wanders across the picture too, playing the color under it now and then, so an empty road at 3am still makes quiet music.</p>
-          <p>The camera's elevation sets the key: the higher the pass, the higher the music. Paint on the picture and the music hears your paint as part of the road.</p>
+          <p>The picture is divided into zones: Sky, Ridge, Median and Road. Each has its own instrument. A steady pulse swings back and forth through them (sky, ridge, median, road, median, ridge…), and each zone plays a note from its own colors when the pulse reaches it. Hue picks the note, and gray areas play from their lightness. The pulse speeds up with traffic.</p>
+          <p>Paint is heard right away, in the instrument of the zone you're painting in. The sky's color sets the root of the chord, so painting the sky changes the harmony.</p>
+          <p>Choose <strong>Zones</strong> to redraw them for this camera: paint where the median runs, or where the sky ends. Your zones are saved in this browser for each camera.</p>
+          <p>Every vehicle on the Road zone plays a bell (trucks play bass). Its color picks the note, its size the register, and its speed how short and bright it is.</p>
+          <p>Slow features (light, warmth, haze, snow) set the mode, filter, reverb and wind, smoothed over tens of seconds like weather. The camera's elevation sets the key.</p>
         </details>
       </aside>
     </main>

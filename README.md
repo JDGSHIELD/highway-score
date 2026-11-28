@@ -6,20 +6,39 @@ Live Caltrans video from Donner Pass, Echo Summit and Lake Tahoe (District 3, ev
 
 ## How the image becomes music
 
-| Layer | Read from the video | Plays |
-|---|---|---|
-| Ground (slow) | Camera elevation | Tonic: the higher the pass, the higher the key. Switching cameras glides to the new key. |
-| | Brightness, sky | Low-pass filter opening |
-| | Warmth, saturation | Mode, from aeolian through dorian, mixolydian and ionian to lydian. Gray scenes play open fifths, warm scenes add sevenths. |
-| | Clarity (contrast) | Haze and fog bring more reverb and wind |
-| | Snow / white ground | Glassier bells, high grace notes, wind |
-| | Forest green | Weight of the drone's fifth |
-| Field (medium) | Vehicles per minute | Pad level |
-| | Average speed | How fast the harmony changes |
-| Figures (fast) | Each vehicle, once it's been followed for a few frames | Color picks the scale degree, size the register (trucks drop to a bass voice), speed how short and bright the note is, x position the pan |
-| | The pixel under the wandering reader | An occasional note, so an empty road still plays |
+### Zones and the pulse
 
-Vehicles are found with background subtraction on a 160x90 grid and followed frame to frame. A blob only counts once it has travelled in a fairly straight line, which filters out swaying trees and signs. Slow features are smoothed over 3 to 25 seconds so the music moves like weather. The strip below the video holds each camera's last 12 photos (about three hours), which can be held or drifted through.
+The picture is divided into four zones, each with its own instrument:
+
+| Zone | Instrument | Notes |
+|---|---|---|
+| Sky | Chord pad and high glass | The sky's color sets the root of the harmony |
+| Ridge | Low soft voice | |
+| Median | Plucked string | Starts empty: draw it where the median runs |
+| Road | Bells | Also the only place vehicles are detected |
+
+A steady pulse swings back and forth through the zones (sky, ridge, median, road, median, ridge…). When it reaches a zone, that zone plays a note from its own colors: hue picks the scale degree, and gray areas play from their lightness. Zone notes follow the chord progression (a fixed I–IV–vi–V cycle above the sky's root). The pulse quickens with traffic speed.
+
+Painting is heard immediately, in the instrument of the zone under the brush, and painting the sky changes the chord. In **Zones** mode, visitors repaint the zones to fit each camera, and the zones are saved in their browser per camera.
+
+### Vehicles
+
+Every vehicle on the Road zone plays one note the moment it's recognized. Color picks the scale degree, size the register (trucks drop to a bass voice), speed how short and bright the note is, and x position the pan. Vehicles are found with background subtraction on a 160x90 grid and followed frame to frame; a blob only counts once it has travelled in a fairly straight line.
+
+### Weather (slow)
+
+| Read from the video | Plays |
+|---|---|
+| Camera elevation | Tonic: the higher the pass, the higher the key |
+| Brightness | Low-pass filter opening |
+| Warmth, saturation | Mode, from aeolian to lydian. Gray scenes play open fifths, warm scenes add sevenths. |
+| Clarity (contrast) | Haze and fog bring more reverb and wind |
+| Snow / white ground | Glassier bells, wind |
+| Forest green | Weight of the drone's fifth |
+| Vehicles per minute | Pad level |
+| Average speed | Pulse tempo and how fast the harmony changes |
+
+Weather features are smoothed over 10 to 25 seconds so they drift like weather, while zones are read every 150 ms so paint is answered right away. The strip below the video holds each camera's last 12 photos (about three hours), which can be held or drifted through.
 
 ## Develop
 

@@ -1,4 +1,5 @@
-import { W, H, READABLE, analyze, sample } from './analysis.js';
+import { W, H, analyze } from './analysis.js';
+import { ZONES, ZoneMap, zoneStats, zoneLayers } from './zones.js';
 import { loadCameras, loadImage } from './cameras.js';
 import { Score } from './music.js';
 import { Tracker } from './vehicles.js';
@@ -22,9 +23,13 @@ const [paint, paintCtx] = makeCanvas();
 
 const score = new Score();
 const tracker = new Tracker();
+const zm = new ZoneMap();
+tracker.zoneMap = zm.map;
 const FADE_MS = 4000;
 const DRIFT_MS = 20_000;
 const TRACK_MS = 100;
+const ZONE_MS = 150;
+const GLOW_MS = 900;
 const STRIP_REFRESH_MS = 10 * 60_000;
 const STILL_REFRESH_MS = 60_000;
 
@@ -42,7 +47,12 @@ const state = {
   lastData: null,
   lastAnalysis: 0,
   lastTrack: 0,
-  reader: { x: W / 2, y: H * 0.6, a: Math.random() * Math.PI * 2 },
+  lastZones: 0,
+  layers: [],
+  layersVersion: -1,
+  glow: ZONES.map(() => -Infinity),
+  tool: 'paint',     // paint | zones
+  zoneBrush: 1,
   rings: [],
   token: 0,
 };
@@ -87,6 +97,7 @@ async function selectCamera(cam) {
   state.cam = cam;
   history.replaceState(null, '', `#${cam.id}`);
   score.setCamera(cam);
+  zm.load(cam.id);
   stopDrift();
   clearInterval(state.stillTimer);
   state.stream?.stop();
@@ -243,21 +254,91 @@ function stroke(from, to) {
   paintCtx.restore();
 }
 
+function hexColor(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  const s = max ? (max - min) / max : 0;
+  let h = 0;
+  if (max !== min) {
+    if (max === r) h = ((g - b) / (max - min)) % 6;
+    else if (max === g) h = (b - r) / (max - min) + 2;
+    else h = (r - g) / (max - min) + 4;
+    h = (h * 60 + 360) % 360;
+  }
+  return { h, colorful: s > 0.2 ? 1 : 0, l: (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255, rgb: [r, g, b] };
+}
+
+// Painting plays right away, in the instrument of the zone under the brush.
+let lastStrike = 0;
+function strike(p, force = false) {
+  if (brush.erase || !score.playing) return;
+  const now = performance.now();
+  if (!force && now - lastStrike < 220) return;
+  const id = zm.at(p.x, p.y);
+  if (!id) return;
+  lastStrike = now;
+  score.playZone(id, hexColor(brush.color), p.x, p.y, { source: 'paint' });
+}
+
+function applyBrush(from, to) {
+  if (state.tool === 'zones') {
+    zm.line(from, to, Number($('brush-size').value), brush.erase ? 0 : state.zoneBrush);
+  } else {
+    stroke(from, to);
+    strike(to, from === to);
+  }
+}
+
 view.addEventListener('pointerdown', (e) => {
   view.setPointerCapture(e.pointerId);
   brush.down = true;
   brush.last = toImage(e);
-  stroke(brush.last, brush.last);
+  applyBrush(brush.last, brush.last);
 });
 view.addEventListener('pointermove', (e) => {
   if (!brush.down) return;
   const p = toImage(e);
-  stroke(brush.last, p);
+  applyBrush(brush.last, p);
   brush.last = p;
 });
-const endStroke = () => { brush.down = false; };
+const endStroke = () => {
+  if (brush.down && state.tool === 'zones') zm.save();
+  brush.down = false;
+};
 view.addEventListener('pointerup', endStroke);
 view.addEventListener('pointercancel', endStroke);
+
+function setTool(tool) {
+  state.tool = tool;
+  $('tool-paint').setAttribute('aria-pressed', String(tool === 'paint'));
+  $('tool-zones').setAttribute('aria-pressed', String(tool === 'zones'));
+  $('swatches').hidden = tool !== 'paint';
+  $('zone-swatches').hidden = tool !== 'zones';
+  $('reset-zones').hidden = tool !== 'zones';
+  $('clear').hidden = tool !== 'paint';
+  $('fade-wrap').hidden = tool !== 'paint';
+}
+
+function buildZoneSwatches() {
+  const wrap = $('zone-swatches');
+  ZONES.forEach((z) => {
+    const b = document.createElement('button');
+    b.className = 'zone-chip';
+    b.innerHTML = `<i style="background: rgb(${z.rgb.join(',')})"></i>${z.name}`;
+    b.setAttribute('aria-pressed', String(z.id === state.zoneBrush));
+    b.addEventListener('click', () => {
+      state.zoneBrush = z.id;
+      brush.erase = false;
+      $('eraser').setAttribute('aria-pressed', 'false');
+      [...wrap.children].forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    });
+    wrap.append(b);
+  });
+}
+$('tool-paint').addEventListener('click', () => setTool('paint'));
+$('tool-zones').addEventListener('click', () => setTool('zones'));
+$('reset-zones').addEventListener('click', () => zm.reset());
 
 $('eraser').addEventListener('click', () => {
   brush.erase = !brush.erase;
@@ -277,20 +358,8 @@ setInterval(() => {
 
 /* ---------- render + listen loop ---------- */
 
-function moveReader(dt) {
-  const r = state.reader;
-  r.a += (Math.random() - 0.5) * 0.25;
-  const speed = 14 * dt;
-  r.x += Math.cos(r.a) * speed;
-  r.y += Math.sin(r.a) * speed;
-  const { x0, x1, y0, y1 } = READABLE;
-  if (r.x < x0 || r.x > x1) { r.a = Math.PI - r.a; r.x = Math.min(x1, Math.max(x0, r.x)); }
-  if (r.y < y0 || r.y > y1) { r.a = -r.a; r.y = Math.min(y1, Math.max(y0, r.y)); }
-}
-
 let lastFrame = performance.now();
 function frame(now) {
-  const dt = Math.min(0.1, (now - lastFrame) / 1000);
   lastFrame = now;
 
   // The camera alone, cross-fading from the previous source.
@@ -307,13 +376,12 @@ function frame(now) {
   compCtx.drawImage(paint, 0, 0);
 
   if (drew) listen(now);
-  moveReader(dt);
 
   viewCtx.imageSmoothingEnabled = true;
   viewCtx.drawImage(comp, 0, 0, view.width, view.height);
+  drawZones(now);
   if ($('show-sight').checked) drawTracks();
   drawRings(now);
-  drawReader();
 
   requestAnimationFrame(frame);
 }
@@ -326,6 +394,14 @@ function listen(now) {
     state.lastTrack = now;
     const data = compCtx.getImageData(0, 0, W, H);
     for (const v of tracker.update(data, Math.min(sec, 0.5), now)) score.vehicle(v);
+  }
+
+  // Zones listen fast, so paint is heard right away.
+  if (now - state.lastZones > ZONE_MS) {
+    state.lastZones = now;
+    const stats = zoneStats(compCtx.getImageData(0, 0, W, H), zm);
+    score.setZones(stats);
+    renderZonePanel(stats);
   }
 
   if (now - state.lastAnalysis > 400) {
@@ -353,14 +429,20 @@ function drawTracks() {
   viewCtx.restore();
 }
 
-function drawReader() {
-  const { x, y } = state.reader;
+function drawZones(now) {
+  if (state.layersVersion !== zm.version) {
+    state.layers = zoneLayers(zm);
+    state.layersVersion = zm.version;
+  }
   viewCtx.save();
-  viewCtx.strokeStyle = 'rgba(255,255,255,0.6)';
-  viewCtx.lineWidth = 1.5;
-  viewCtx.beginPath();
-  viewCtx.arc(x * SCALE, y * SCALE, 8, 0, Math.PI * 2);
-  viewCtx.stroke();
+  ZONES.forEach((z, i) => {
+    let alpha = 0;
+    if (state.tool === 'zones') alpha = 0.38;
+    else if ($('show-sight').checked) alpha = 0.28 * Math.max(0, 1 - (now - state.glow[i]) / GLOW_MS);
+    if (alpha <= 0) return;
+    viewCtx.globalAlpha = alpha;
+    viewCtx.drawImage(state.layers[i], 0, 0, view.width, view.height);
+  });
   viewCtx.restore();
 }
 
@@ -384,16 +466,34 @@ function drawRings(now) {
   viewCtx.restore();
 }
 
-score.sampler = () => {
-  if (!state.lastData) return null;
-  const { x, y } = state.reader;
-  return { x, y, ...sample(state.lastData, x, y) };
-};
 score.onNote = (n) => {
-  const grayish = n.s < (n.source === 'vehicle' ? 0.22 : 0.14);
-  const color = grayish ? 'rgba(255,255,255,0.95)' : `rgb(${Math.round(n.r)},${Math.round(n.g)},${Math.round(n.b)})`;
-  state.rings.push({ x: n.x, y: n.y, color, vel: n.vel, label: n.source === 'vehicle' ? n.note : '', born: performance.now() });
+  const zone = ZONES[n.zone - 1];
+  state.glow[n.zone - 1] = performance.now();
+  const rgb = n.rgb || zone.rgb;
+  state.rings.push({
+    x: n.x, y: n.y, vel: n.vel, label: n.note, born: performance.now(),
+    color: `rgb(${rgb.map(Math.round).join(',')})`,
+  });
+  const cell = document.querySelector(`[data-zone-note="${n.zone}"]`);
+  if (cell) cell.textContent = n.note;
 };
+
+function buildZonePanel() {
+  $('zone-list').replaceChildren(...ZONES.map((z) => {
+    const row = document.createElement('div');
+    row.className = 'zone-row';
+    row.dataset.zone = z.id;
+    row.innerHTML = `<i style="background: rgb(${z.rgb.join(',')})"></i><span><strong>${z.name}</strong><em>${z.voice}</em></span><b data-zone-note="${z.id}">–</b>`;
+    return row;
+  }));
+}
+
+function renderZonePanel(stats) {
+  for (const z of stats) {
+    const row = document.querySelector(`.zone-row[data-zone="${z.id}"]`);
+    if (row) row.classList.toggle('empty', z.n <= 40);
+  }
+}
 
 /* ---------- meters ---------- */
 
@@ -406,7 +506,6 @@ const METERS = [
   ['contrast', 'Clarity', 'haze adds reverb and wind'],
   ['green', 'Forest', 'thickens the drone'],
   ['snow', 'Snow / white', 'glassy bells, shimmer'],
-  ['change', 'Motion', 'more notes from the reader'],
 ];
 
 function buildMeters() {
@@ -447,6 +546,9 @@ $('camera').addEventListener('change', (e) => selectCamera(state.cameras.find((c
 
 async function init() {
   buildSwatches();
+  buildZoneSwatches();
+  buildZonePanel();
+  setTool('paint');
   buildMeters();
   requestAnimationFrame(frame);
   try {

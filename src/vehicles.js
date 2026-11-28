@@ -1,6 +1,7 @@
 // Finds moving vehicles in live video with background subtraction, then
 // follows them from frame to frame so each one can play a single note.
 import { W, H, masked, luma, hsv } from './analysis.js';
+import { ROAD } from './zones.js';
 
 const CELL = 2;                 // work on 2x2 pixel cells (160x90 grid)
 const GW = W / CELL;
@@ -56,7 +57,9 @@ export class Tracker {
     let fgCount = 0;
     for (let i = 0; i < g.length; i++) {
       const cx = i % GW, cy = (i / GW) | 0;
-      if (masked[cy * CELL * W + cx * CELL]) continue;
+      const p = cy * CELL * W + cx * CELL;
+      // Only the Road zone has vehicles (trees and snowbanks don't drive).
+      if (masked[p] || (this.zoneMap && this.zoneMap[p] !== ROAD)) continue;
       const moving = Math.abs(g[i] - this.bg[i]) > DIFF;
       if (moving) { fg[i] = 1; fgCount++; }
       this.bg[i] += (g[i] - this.bg[i]) * (moving ? 0.004 : 0.05);

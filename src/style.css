@@ -73,7 +73,17 @@ main {
   padding: 12px 0;
   border-bottom: 1px solid var(--line);
 }
-.swatches { display: flex; gap: 6px; }
+.swatches, .zone-swatches { display: flex; gap: 6px; flex-wrap: wrap; }
+[hidden] { display: none !important; }
+.segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.segmented button { background: transparent; color: var(--ink); border: 0; padding: 5px 12px; font-size: 13px; }
+.segmented button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.zone-chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+  border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--ink); font-size: 13px;
+}
+.zone-chip i, .zone-row i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
+.zone-chip[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: 1px; }
 .swatch {
   width: 26px; height: 26px; border-radius: 50%;
   border: 2px solid var(--line); padding: 0; cursor: pointer;
@@ -125,7 +135,14 @@ select {
 .key { display: flex; justify-content: space-between; margin: 14px 0 6px; font-size: 13px; color: var(--muted); }
 .key strong { color: var(--ink); font-weight: 600; font-size: 15px; }
 
-.meters { display: grid; gap: 10px; margin: 12px 0 16px; }
+.panel h2 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 18px 0 8px; }
+.zone-list { display: grid; gap: 8px; }
+.zone-row { display: grid; grid-template-columns: 10px 1fr auto; gap: 10px; align-items: center; font-size: 13px; }
+.zone-row span { display: grid; }
+.zone-row em { font-style: normal; color: var(--muted); font-size: 12px; }
+.zone-row b { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 2.5em; text-align: right; }
+.zone-row.empty { opacity: 0.45; }
+.meters { display: grid; gap: 10px; margin: 0 0 16px; }
 .meter-top { display: flex; justify-content: space-between; font-size: 13px; }
 .meter-top em { font-style: normal; color: var(--muted); font-size: 12px; }
 .bar { height: 6px; background: var(--meter-bg); border-radius: 3px; overflow: hidden; margin-top: 4px; }
