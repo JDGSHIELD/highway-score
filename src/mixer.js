@@ -138,7 +138,12 @@ export class Mixer {
       const send = new Tone.Gain(0).connect(this.reverb);
       gain.chain(drive, filter, echo, pan, this.out);
       pan.connect(send);
-      v = { gain, drive, filter, echo, pan, send, inst: null, instId: null, level: 0, flash: 0 };
+      // Taps so each layer can show the signal passing through it.
+      const meter = new Tone.Meter({ normalRange: true, smoothing: 0.7 });
+      const wave = new Tone.Waveform(256);
+      pan.connect(meter);
+      pan.connect(wave);
+      v = { gain, drive, filter, echo, pan, send, meter, wave, inst: null, instId: null, level: 0, flash: 0 };
       this.voices.set(layer.id, v);
     }
     v.inst?.releaseAll();
@@ -167,7 +172,7 @@ export class Mixer {
     for (const [id, v] of this.voices) {
       if (!layers.find((l) => l.id === id)) {
         v.inst?.releaseAll();
-        setTimeout(() => { v.inst?.dispose(); v.gain.dispose(); v.drive.dispose(); v.filter.dispose(); v.echo.dispose(); v.pan.dispose(); v.send.dispose(); }, 3000);
+        setTimeout(() => { v.inst?.dispose(); v.gain.dispose(); v.drive.dispose(); v.filter.dispose(); v.echo.dispose(); v.pan.dispose(); v.send.dispose(); v.meter.dispose(); v.wave.dispose(); }, 3000);
         this.voices.delete(id);
       }
     }

@@ -33,6 +33,9 @@ export class LayerUI {
   constructor({ root, picker, mixer, save, onPick, onWire }) {
     Object.assign(this, { root, picker, mixer, save, onPick, onWire });
     this.open = new Set();
+    this.hist = new Map();
+    this.notes = new Map();
+    this.lastSample = 0;
     root.addEventListener('click', (e) => this.click(e));
     root.addEventListener('input', (e) => this.input(e));
     root.addEventListener('change', (e) => this.change(e));
@@ -45,7 +48,6 @@ export class LayerUI {
 
   add(layer) {
     this.layers.unshift(layer);
-    this.open.add(layer.id);
     this.commit();
   }
 
@@ -105,21 +107,21 @@ export class LayerUI {
     const tol = s.type === 'color' ? `<label class="mini">How close a match<input type="range" min="0.04" max="0.4" step="0.01" data-k="tol" value="${s.tol}"></label>` : '';
     const every = info.kind === 'struck' && ['color', 'motion', 'light'].includes(s.type)
       ? `<label class="mini">Play every<select data-k="every">${[1, 2, 4, 8].map((n) => `<option value="${n}"${n === l.every ? ' selected' : ''}>${n === 1 ? 'beat' : `${n} beats`}</option>`).join('')}</select></label>` : '';
-    return `<article class="layer${l.on ? '' : ' off'}" data-id="${l.id}">
+    return `<article class="layer${l.on ? '' : ' off'}" data-id="${l.id}" style="--sw:${swatchOf(l)}">
       <div class="layer-top">
         <button class="power" data-act="power" aria-pressed="${l.on}" aria-label="${l.on ? 'Turn off' : 'Turn on'} ${esc(l.name)}"></button>
         <span class="badge" style="background:${swatchOf(l)}"><i class="flash" data-flash="${l.id}"></i></span>
-        <div class="layer-name"><strong>${esc(l.name)}</strong><em>${esc(describe(l, this.mixer))}</em></div>
+        <div class="layer-name" title="${esc(describe(l, this.mixer))}"><strong>${esc(l.name)}</strong><em>${esc(describe(l, this.mixer))}</em></div>
         <button class="icon" data-act="remove" aria-label="Remove ${esc(l.name)}">✕</button>
       </div>
+      <canvas class="scope" data-scope="${l.id}" aria-hidden="true"></canvas>
       <div class="layer-row">
         <select data-k="inst" aria-label="Instrument">${instOptions(l.inst, s.type === 'score')}</select>
         <label class="vol" aria-label="Volume"><input type="range" min="0" max="1" step="0.01" data-k="vol" value="${l.vol}"></label>
       </div>
-      <div class="meter-line"><i data-level="${l.id}"></i></div>
       <div class="chips">${fx}</div>
-      ${fxAmt ? `<div class="fx-amts">${fxAmt}</div>` : ''}
       <details data-more ${this.open.has(l.id) ? 'open' : ''}><summary>More</summary>
+        ${fxAmt ? `<div class="fx-amts">${fxAmt}</div>` : ''}
         <div class="more">
           <label class="mini">Chance it plays<input type="range" min="0" max="1" step="0.01" data-k="chance" value="${l.chance}"></label>
           <div class="mini">Octave <span class="stepper"><button data-act="oct-" aria-label="Lower octave">−</button><b>${l.octave > 0 ? '+' : ''}${l.octave}</b><button data-act="oct+" aria-label="Higher octave">+</button></span></div>
@@ -179,20 +181,89 @@ export class LayerUI {
     this.commit();
   }
 
-  // Called every animation frame: flash badges and move level meters.
+  noteOn(n) {
+    (this.notes.get(n.layerId) || this.notes.set(n.layerId, []).get(n.layerId)).push({ t: performance.now(), note: n.note });
+  }
+
+  // What the layer is hearing right now, 0..1.
+  inputLevel(l, v, now) {
+    const t = l.source.type;
+    if (t === 'color') return this.mixer.inputs.presence.get(l.id)?.level || 0;
+    if (t === 'motion') return this.mixer.inputs.motion;
+    if (t === 'light') return this.mixer.inputs.brightness;
+    if (t === 'zone') { const z = this.mixer.inputs.zones[l.source.zone - 1]; return z?.n ? Math.min(1, 0.15 + (z.colorful || 0) * 3) : 0; }
+    return v ? Math.max(0, 1 - (now - v.flash) / 900) : 0;
+  }
+
+  // Called every animation frame: each layer's scope scrolls what it hears
+  // (shaded, in its own color) and what it plays (bright line), with the live
+  // waveform on the right and note names where notes were struck.
   animate(now) {
+    if (now - this.lastSample < 33) return;
+    this.lastSample = now;
+    if (!this.ink || now - this.inkAt > 2000) { this.ink = getComputedStyle(this.root).getPropertyValue('--ink').trim() || '#fff'; this.inkAt = now; }
+    const HIST = 180; // ~6 s
     for (const l of this.layers) {
       const v = this.mixer.voices.get(l.id);
       const f = this.root.querySelector(`[data-flash="${l.id}"]`);
       if (f) f.style.opacity = v ? Math.max(0, 1 - (now - v.flash) / 600) : 0;
-      const m = this.root.querySelector(`[data-level="${l.id}"]`);
-      if (m) {
-        const lvl = l.source.type === 'color' ? (this.mixer.inputs.presence.get(l.id)?.level || 0)
-          : l.source.type === 'motion' ? this.mixer.inputs.motion
-            : l.source.type === 'light' ? this.mixer.inputs.brightness : (v ? Math.max(0, 1 - (now - v.flash) / 900) : 0);
-        m.style.width = `${Math.round(lvl * 100)}%`;
-      }
+      let h = this.hist.get(l.id);
+      if (!h) { h = { inp: new Float32Array(HIST), out: new Float32Array(HIST), i: 0 }; this.hist.set(l.id, h); }
+      const out = v && this.mixer.playing ? Math.min(1, v.meter.getValue() * 4) : 0;
+      h.inp[h.i % HIST] = l.on ? this.inputLevel(l, v, now) : 0;
+      h.out[h.i % HIST] = out;
+      h.i++;
+      const card = this.root.querySelector(`[data-id="${l.id}"]`);
+      card?.classList.toggle('sounding', out > 0.03);
+      const c = this.root.querySelector(`[data-scope="${l.id}"]`);
+      if (c) this.drawScope(c, l, v, h, HIST, now);
+      const notes = this.notes.get(l.id);
+      if (notes) while (notes.length && now - notes[0].t > HIST * 33) notes.shift();
     }
+  }
+
+  drawScope(c, l, v, h, HIST, now) {
+    const dpr = window.devicePixelRatio || 1;
+    const W = c.clientWidth, H = c.clientHeight;
+    if (!W) return;
+    if (c.width !== Math.round(W * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
+    const g = c.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, W, H);
+    const histW = W * 0.72, waveX = histW + 6, waveW = W - waveX;
+    const col = swatchOf(l);
+    const y = (val) => H - 3 - val * (H - 8);
+    const xAt = (k) => (k / (HIST - 1)) * histW;
+    // What it hears: a shaded area in the layer's color.
+    g.beginPath(); g.moveTo(0, H);
+    for (let k = 0; k < HIST; k++) g.lineTo(xAt(k), y(h.inp[(h.i + k) % HIST]));
+    g.lineTo(histW, H); g.closePath();
+    g.globalAlpha = 0.45; g.fillStyle = col; g.fill();
+    // What it plays: a bright line on top.
+    g.globalAlpha = 1; g.beginPath();
+    for (let k = 0; k < HIST; k++) { const px = xAt(k), py = y(h.out[(h.i + k) % HIST]); k ? g.lineTo(px, py) : g.moveTo(px, py); }
+    g.strokeStyle = this.ink; g.lineWidth = 1.5; g.stroke();
+    // Notes, where they happened.
+    g.font = '600 10px ui-sans-serif, system-ui, sans-serif'; g.fillStyle = this.ink;
+    let lastLabel = Infinity;
+    for (const n of [...(this.notes.get(l.id) || [])].reverse()) {
+      const px = histW - ((now - n.t) / (HIST * 33)) * histW;
+      g.globalAlpha = 0.9; g.fillRect(px, 2, 1.5, H - 4);
+      // Newest labels win; older ones are skipped when they'd overlap.
+      if (lastLabel - px > 26) { g.fillText(n.note, px + 3, 11); lastLabel = px; }
+    }
+    // The live waveform coming out of the layer.
+    g.globalAlpha = 1;
+    g.strokeStyle = col; g.lineWidth = 1.5; g.beginPath();
+    const wv = v && this.mixer.playing ? v.wave.getValue() : null;
+    for (let k = 0; k < 64; k++) {
+      const s = wv ? wv[k * 4] : 0;
+      const px = waveX + (k / 63) * waveW, py = H / 2 - Math.max(-1, Math.min(1, s * 3)) * (H / 2 - 3);
+      k ? g.lineTo(px, py) : g.moveTo(px, py);
+    }
+    g.stroke();
+    g.globalAlpha = 0.3; g.fillStyle = this.ink; g.fillRect(histW + 2, 3, 1, H - 6);
+    g.globalAlpha = 1;
   }
 }
 

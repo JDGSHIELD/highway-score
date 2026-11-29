@@ -71,12 +71,7 @@
           <label class="field tempo"><span>Tempo <b id="bpm-v">76</b></span><input id="bpm" type="range" min="40" max="160" value="76" /></label>
         </div>
 
-        <div class="layers-head">
-          <h2>Layers</h2>
-          <button id="add-layer" class="add">+ Add layer</button>
-        </div>
-        <div class="picker" id="picker" hidden></div>
-        <div class="layers" id="layers"></div>
+        <button id="add-layer-side" class="add wide">+ Add layer</button>
 
         <details>
           <summary>What it sees</summary>
@@ -96,6 +91,16 @@
         </details>
       </aside>
     </main>
+
+    <section class="mixer" aria-label="Layers">
+      <div class="layers-head">
+        <h2>Layers</h2>
+        <span class="legend"><i class="lg-in"></i>what it hears <i class="lg-out"></i>what it plays</span>
+        <button id="add-layer" class="add">+ Add layer</button>
+      </div>
+      <div class="picker" id="picker" hidden></div>
+      <div class="layers" id="layers"></div>
+    </section>
 
     <footer>Images: <a href="https://cwwp2.dot.ca.gov/" target="_blank" rel="noopener">Caltrans CWWP2</a>, District 3.</footer>
 

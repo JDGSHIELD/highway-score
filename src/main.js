@@ -592,6 +592,7 @@ const ui = new LayerUI({
   onWire: () => setTool('wire'),
 });
 $('add-layer').addEventListener('click', () => { $('picker').hidden = !$('picker').hidden; });
+$('add-layer-side').addEventListener('click', () => { $('picker').hidden = false; $('picker').scrollIntoView({ behavior: 'smooth', block: 'center' }); });
 
 const colorName = ({ h, s, v }) => {
   if (v < 0.18) return 'Black';
@@ -710,6 +711,7 @@ mixer.onNote = (n) => {
   const l = mixer.layers.find((x) => x.id === n.layerId);
   const color = n.rgb ? `rgb(${n.rgb.map(Math.round).join(',')})` : l ? swatchOf(l) : '#fff';
   state.rings.push({ x: n.x, y: n.y, vel: n.vel, label: n.note, born: performance.now(), color });
+  ui.noteOn(n);
 };
 
 /* ---------- key, scale, tempo ---------- */
