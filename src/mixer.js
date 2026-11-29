@@ -1,0 +1,305 @@
+import * as Tone from 'tone';
+import { makeInstrument, instrumentInfo } from './instruments.js';
+
+// The mixer starts silent. Every sound is a layer: it listens to one thing in
+// the picture, plays one instrument, and runs through its own on/off effects.
+
+export const SCALES = {
+  'Major pentatonic': [0, 2, 4, 7, 9],
+  'Minor pentatonic': [0, 3, 5, 7, 10],
+  Major: [0, 2, 4, 5, 7, 9, 11],
+  Minor: [0, 2, 3, 5, 7, 8, 10],
+  Dorian: [0, 2, 3, 5, 7, 9, 10],
+  Lydian: [0, 2, 4, 6, 7, 9, 11],
+  'Whole tone': [0, 2, 4, 6, 8, 10],
+};
+export const NOTE_NAMES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+export const FX = [
+  { id: 'echo', label: 'Echo' },
+  { id: 'reverb', label: 'Reverb' },
+  { id: 'drive', label: 'Drive' },
+  { id: 'filter', label: 'Muffle' },
+];
+
+export const SOURCES = {
+  color: { label: 'A color', hint: 'Plays when this color is in the picture. More color, louder.' },
+  zone: { label: 'A zone', hint: 'Plays when the pulse reaches this part of the picture.' },
+  vehicles: { label: 'Every vehicle', hint: 'One note per vehicle on the road. Color picks the note, size the octave.' },
+  wire: { label: 'A tripwire', hint: 'A string across the road: plucked whenever a vehicle crosses it.' },
+  motion: { label: 'Motion', hint: 'Hits on the beat when the picture moves. Big changes hit hardest.' },
+  light: { label: 'Light', hint: 'A held chord. Brighter picture, brighter sound.' },
+  score: { label: 'The original piece', hint: 'The full Sierra score (weather, zones, pulse) as one layer.' },
+};
+
+const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
+let nextId = Date.now() % 100000;
+
+export function newLayer(source, extra = {}) {
+  const defaults = {
+    color: { inst: 'pad', name: 'Color' },
+    zone: { inst: 'pluck', name: 'Zone' },
+    vehicles: { inst: 'bell', name: 'Vehicles' },
+    wire: { inst: 'harp', name: 'Tripwire' },
+    motion: { inst: 'drums', name: 'Motion' },
+    light: { inst: 'drone', name: 'Light' },
+    score: { inst: 'none', name: 'Original piece' },
+  }[source.type];
+  return {
+    id: `L${nextId++}`,
+    on: true,
+    vol: 0.7,
+    chance: 1,
+    octave: 0,
+    every: 1,
+    fx: { echo: { on: false, amt: 0.35 }, reverb: { on: true, amt: 0.35 }, drive: { on: false, amt: 0.3 }, filter: { on: false, amt: 0.5 } },
+    ...defaults,
+    source,
+    ...extra,
+  };
+}
+
+export class Mixer {
+  constructor() {
+    this.layers = [];
+    this.voices = new Map();   // layer id -> audio chain
+    this.root = 2;             // D
+    this.scale = 'Major pentatonic';
+    this.bpm = 76;
+    this.started = false;
+    this.playing = false;
+    this.inputs = { presence: new Map(), zones: [], motion: 0, brightness: 0.5 };
+    this.beat = 0;
+    this.zoneCursor = 0;
+    this.onNote = null;        // ({ layerId, x, y, note, rgb }) => void
+    this.score = null;         // the original Score, created on demand
+    this.makeScore = null;
+  }
+
+  /* ---------- pitch ---------- */
+
+  degreeToMidi(deg, base = 48) {
+    const steps = SCALES[this.scale];
+    const n = steps.length;
+    const oct = Math.floor(deg / n);
+    return base + this.root + oct * 12 + steps[((deg % n) + n) % n];
+  }
+
+  // Hue picks the scale degree; gray colors play from their lightness.
+  colorToMidi({ h = 0, s = 0, l = 0.5 }, octave = 0) {
+    const n = SCALES[this.scale].length;
+    const deg = s > 0.2 ? Math.floor((h / 360) * n) % n : Math.min(n - 1, Math.floor(l * n));
+    return this.degreeToMidi(deg + (l > 0.65 ? n : 0), 48 + 12 * octave);
+  }
+
+  /* ---------- audio graph ---------- */
+
+  async start() {
+    await Tone.start();
+    if (!this.started) {
+      this.master = new Tone.Limiter(-1).toDestination();
+      this.out = new Tone.Gain(0).connect(this.master);
+      this.reverb = new Tone.Reverb({ decay: 7, preDelay: 0.05, wet: 1 }).connect(this.out);
+      await this.reverb.generate();
+      Tone.Transport.bpm.value = this.bpm;
+      Tone.Transport.scheduleRepeat((time) => this.tick(time), '4n');
+      this.started = true;
+      for (const l of this.layers) this.ensureVoice(l);
+    }
+    Tone.Transport.start();
+    this.out.gain.rampTo(0.9, 1.5);
+    this.playing = true;
+    if (this.layers.some((l) => l.source.type === 'score' && l.on)) await this.startScore();
+  }
+
+  stop() {
+    this.playing = false;
+    this.out?.gain.rampTo(0, 1);
+    Tone.Transport.stop();
+    for (const v of this.voices.values()) v.inst?.releaseAll();
+    this.score?.stop();
+  }
+
+  setBpm(bpm) {
+    this.bpm = bpm;
+    if (this.started) Tone.Transport.bpm.rampTo(bpm, 0.5);
+    for (const l of this.layers) this.applyFx(l);
+  }
+
+  ensureVoice(layer) {
+    if (!this.started) return null;
+    let v = this.voices.get(layer.id);
+    if (v && v.instId === layer.inst) return v;
+    if (!v) {
+      const gain = new Tone.Gain(0);
+      const drive = new Tone.Distortion({ distortion: 0.4, wet: 0 });
+      const filter = new Tone.Filter({ type: 'lowpass', frequency: 18000, rolloff: -24 });
+      const echo = new Tone.FeedbackDelay({ delayTime: 0.4, feedback: 0.35, wet: 0 });
+      const pan = new Tone.Panner(0);
+      const send = new Tone.Gain(0).connect(this.reverb);
+      gain.chain(drive, filter, echo, pan, this.out);
+      pan.connect(send);
+      v = { gain, drive, filter, echo, pan, send, inst: null, instId: null, level: 0, flash: 0 };
+      this.voices.set(layer.id, v);
+    }
+    v.inst?.releaseAll();
+    v.inst?.dispose();
+    v.inst = layer.inst === 'none' ? null : makeInstrument(layer.inst, v.gain);
+    v.instId = layer.inst;
+    this.applyFx(layer);
+    return v;
+  }
+
+  applyFx(layer) {
+    const v = this.voices.get(layer.id);
+    if (!v) return;
+    const fx = layer.fx;
+    v.drive.wet.rampTo(fx.drive.on ? 1 : 0, 0.1);
+    v.drive.distortion = 0.1 + fx.drive.amt * 0.9;
+    v.filter.frequency.rampTo(fx.filter.on ? 200 * 2 ** ((1 - fx.filter.amt) * 6) : 18000, 0.2);
+    v.echo.wet.rampTo(fx.echo.on ? 0.25 + fx.echo.amt * 0.45 : 0, 0.1);
+    v.echo.feedback.rampTo(fx.echo.on ? 0.2 + fx.echo.amt * 0.6 : 0, 0.1);
+    v.echo.delayTime.rampTo((60 / this.bpm) * 0.75, 0.2); // a dotted eighth, in time with the beat
+    v.send.gain.rampTo(fx.reverb.on ? fx.reverb.amt * 1.4 : 0, 0.2);
+  }
+
+  setLayers(layers) {
+    this.layers = layers;
+    for (const [id, v] of this.voices) {
+      if (!layers.find((l) => l.id === id)) {
+        v.inst?.releaseAll();
+        setTimeout(() => { v.inst?.dispose(); v.gain.dispose(); v.drive.dispose(); v.filter.dispose(); v.echo.dispose(); v.pan.dispose(); v.send.dispose(); }, 3000);
+        this.voices.delete(id);
+      }
+    }
+    for (const l of layers) { if (this.ensureVoice(l)) this.applyFx(l); }
+    const wantScore = layers.some((l) => l.source.type === 'score' && l.on);
+    if (wantScore && this.playing) this.startScore();
+    if (!wantScore) this.score?.stop();
+  }
+
+  async startScore() {
+    const layer = this.layers.find((l) => l.source.type === 'score');
+    if (!layer || !this.makeScore) return;
+    if (!this.score) this.score = this.makeScore();
+    if (!this.score.built) await this.score.build();
+    const v = this.ensureVoice(layer);
+    if (!v.scoreWired) { this.score.output.connect(v.gain); v.scoreWired = true; }
+    if (!this.score.playing) await this.score.start();
+  }
+
+  /* ---------- listening ---------- */
+
+  // Called every ~150 ms with what the picture looks like right now.
+  update(inputs) {
+    Object.assign(this.inputs, inputs);
+    if (!this.started) return;
+    for (const l of this.layers) {
+      const v = this.voices.get(l.id);
+      if (!v) continue;
+      const info = instrumentInfo(l.inst);
+      let level = l.on ? 1 : 0;
+
+      if (l.source.type === 'color') {
+        const p = this.inputs.presence.get(l.id);
+        v.level = p ? p.level : 0;
+        if (info.kind === 'sustain') level *= v.level;
+        if (info.kind === 'sustain' && v.inst?.hold) {
+          v.inst.hold(l.on && v.level > 0.02 ? [this.colorToMidi(l.source.hsv, l.octave + (info.shift || 0) / 12)] : []);
+        }
+        v.pan.pan.rampTo(p ? p.x * 1.6 - 0.8 : 0, 0.3);
+      } else if (l.source.type === 'light') {
+        const b = this.inputs.brightness;
+        v.level = b;
+        if (v.inst?.hold) {
+          const base = 36 + 12 * l.octave + (info.shift || 0);
+          v.inst.hold(l.on ? [this.degreeToMidi(0, base), this.degreeToMidi(SCALES[this.scale].includes(7) ? SCALES[this.scale].indexOf(7) : 2, base)] : []);
+        }
+        if (!l.fx.filter.on) v.filter.frequency.rampTo(250 * 2 ** (b * 5), 1);
+      } else if (l.source.type === 'zone' && info.kind === 'sustain') {
+        const z = this.inputs.zones[l.source.zone - 1];
+        v.level = z?.n ? 1 : 0;
+        v.inst?.hold(l.on && z?.n ? [this.colorToMidi(zoneHsv(z), l.octave)] : []);
+      } else if (l.source.type === 'motion') {
+        v.level = this.inputs.motion;
+        if (info.kind === 'sustain') { level *= this.inputs.motion; v.inst?.hold?.(l.on && this.inputs.motion > 0.05 ? [this.degreeToMidi(0, 48 + 12 * l.octave)] : []); }
+      }
+      v.gain.gain.rampTo(level * l.vol * (this.playing ? 1 : 0), 0.25);
+    }
+    // A sudden big change in the picture (a cut, a flash) hits motion layers at once.
+    if (this.playing && inputs.onset) {
+      for (const l of this.layers) if (l.on && l.source.type === 'motion' && Math.random() < l.chance) this.strike(l, 0.95, 36, Tone.now() + 0.01, 160, 90);
+    }
+  }
+
+  // One beat of the pulse.
+  tick(time) {
+    if (!this.playing) return;
+    this.beat++;
+    const zoneLayers = this.layers.filter((l) => l.on && l.source.type === 'zone' && instrumentInfo(l.inst).kind === 'struck');
+    // The pulse swings through the zone layers in order, then back (1 2 3 4 3 2 …).
+    if (zoneLayers.length) {
+      const order = [...zoneLayers].sort((a, b) => a.source.zone - b.source.zone);
+      const pp = order.length > 2 ? [...order, ...order.slice(1, -1).reverse()] : order;
+      const l = pp[this.zoneCursor++ % pp.length];
+      const z = this.inputs.zones[l.source.zone - 1];
+      if (z?.n && Math.random() < l.chance) this.strike(l, 0.35 + 0.4 * clamp((z.colorful || 0) * 4) + 0.2 * (z.l || 0), this.colorToMidi(zoneHsv(z), l.octave), time, z.x, z.y, z.rgb);
+    }
+    for (const l of this.layers) {
+      if (!l.on || this.beat % l.every) continue;
+      const info = instrumentInfo(l.inst);
+      if (info.kind !== 'struck' || Math.random() >= l.chance) continue;
+      if (l.source.type === 'color') {
+        const p = this.inputs.presence.get(l.id);
+        if (!p || p.level < 0.03) continue;
+        this.strike(l, 0.25 + 0.7 * p.level, this.colorToMidi(p.hsv, l.octave), time, p.x * 320, p.y * 180, p.rgb);
+      } else if (l.source.type === 'motion') {
+        const m = this.inputs.motion;
+        if (m < 0.06) continue;
+        this.strike(l, clamp(0.2 + m), this.degreeToMidi(Math.floor(m * 5), 36 + 12 * l.octave), time, 160, 90);
+      } else if (l.source.type === 'light' && this.beat % 4 === 0) {
+        this.strike(l, 0.3 + 0.5 * this.inputs.brightness, this.degreeToMidi(Math.floor(this.inputs.brightness * 7), 48 + 12 * l.octave), time, 160, 30);
+      }
+    }
+  }
+
+  // A vehicle was recognized on the road.
+  vehicle(v) {
+    if (!this.playing) return;
+    const size = clamp(Math.log2(v.area / 16) / 6);
+    const oct = size > 0.75 ? -1 : size > 0.4 ? 0 : 1;
+    for (const l of this.layers) {
+      if (!l.on || l.source.type !== 'vehicles' || Math.random() >= l.chance) continue;
+      const vel = clamp(0.35 + clamp(v.speed / 60) * 0.5);
+      this.strike(l, vel, this.colorToMidi({ h: v.h, s: v.s, l: v.l }, oct + l.octave), Tone.now() + 0.02, v.x, v.y, v.s > 0.22 ? [v.r, v.g, v.b] : null);
+    }
+  }
+
+  // A vehicle crossed a tripwire.
+  wire(layer, speed, x, y) {
+    if (!this.playing || !layer.on || Math.random() >= layer.chance) return;
+    const midi = this.degreeToMidi(layer.source.degree ?? 0, 60 + 12 * layer.octave);
+    this.strike(layer, clamp(0.45 + clamp(speed / 60) * 0.5), midi, Tone.now() + 0.01, x, y);
+  }
+
+  strike(l, vel, midi, time, x = 160, y = 90, rgb = null) {
+    const v = this.voices.get(l.id);
+    if (!v?.inst) return;
+    const info = instrumentInfo(l.inst);
+    const m = midi + (info.shift || 0);
+    v.pan.pan.rampTo((x / 320) * 1.6 - 0.8, 0.03, time);
+    v.inst.play(m, vel, info.dur || 2, time);
+    v.flash = performance.now();
+    this.onNote?.({ layerId: l.id, x, y, note: Tone.Frequency(m, 'midi').toNote(), rgb, vel });
+  }
+
+  // Note name a layer would play right now (for the cards).
+  previewNote(l) {
+    if (l.source.type === 'wire') return Tone.Frequency(this.degreeToMidi(l.source.degree ?? 0, 60 + 12 * l.octave), 'midi').toNote();
+    if (l.source.type === 'color') return Tone.Frequency(this.colorToMidi(l.source.hsv, l.octave), 'midi').toNote();
+    return '';
+  }
+}
+
+export function zoneHsv(z) {
+  return { h: z.h || 0, s: (z.colorful || 0) > 0.06 ? 0.5 : 0, l: z.l ?? 0.5 };
+}

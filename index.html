@@ -10,7 +10,7 @@
   <body>
     <header>
       <h1>Highway Score</h1>
-      <p class="sub">The Sierra passes, read as music. Live Caltrans video from Donner Pass, Echo Summit and Lake Tahoe.</p>
+      <p class="sub">The Sierra passes, read as music. Live Caltrans video from Donner Pass, Echo Summit and Lake Tahoe, or your own video. Start from silence and add one sound at a time.</p>
     </header>
 
     <main>
@@ -20,19 +20,28 @@
           <div id="status" class="status">Loading cameras…</div>
         </div>
 
-        <div class="tools" aria-label="Drawing tools">
-          <div class="segmented" role="group" aria-label="What to draw">
+        <div class="tools" aria-label="Tools for the picture">
+          <div class="segmented" role="group" aria-label="What touching the picture does">
+            <button id="tool-pick" aria-pressed="false">Pick color</button>
+            <button id="tool-wire" aria-pressed="false">Tripwire</button>
             <button id="tool-paint" aria-pressed="true">Paint</button>
             <button id="tool-zones" aria-pressed="false">Zones</button>
           </div>
           <div class="swatches" id="swatches"></div>
           <div class="zone-swatches" id="zone-swatches" hidden></div>
-          <label class="size">Brush <input id="brush-size" type="range" min="2" max="40" value="10" /></label>
+          <label class="size" id="brush-wrap">Brush <input id="brush-size" type="range" min="2" max="40" value="10" /></label>
           <button id="eraser" class="ghost">Eraser</button>
           <button id="clear" class="ghost">Clear</button>
+          <button id="clear-wires" class="ghost" hidden>Remove all tripwires</button>
           <button id="reset-zones" class="ghost" hidden>Reset zones</button>
           <label class="check" id="fade-wrap"><input id="fade" type="checkbox" checked /> Paint fades</label>
           <label class="check"><input id="show-sight" type="checkbox" checked /> Show what it sees</label>
+          <p class="tool-hint" id="tool-hint"></p>
+        </div>
+
+        <div class="palette-wrap">
+          <div class="history-head"><span>Colors in the picture now · tap one to give it a sound</span></div>
+          <div class="palette" id="palette"></div>
         </div>
 
         <div class="history">
@@ -53,23 +62,37 @@
           <select id="camera"></select>
         </label>
         <div class="camera-meta" id="camera-meta"></div>
+        <label class="upload ghost">Use your own video<input id="upload" type="file" accept="video/*" hidden /></label>
 
-        <button id="listen" class="listen" disabled>Listen</button>
-        <div class="key"><span>Key</span><strong id="key">–</strong></div>
+        <button id="listen" class="listen" disabled>Play</button>
+        <div class="globals">
+          <label class="field"><span>Key</span><select id="key-root"></select></label>
+          <label class="field"><span>Scale</span><select id="scale"></select></label>
+          <label class="field tempo"><span>Tempo <b id="bpm-v">76</b></span><input id="bpm" type="range" min="40" max="160" value="76" /></label>
+        </div>
 
-        <h2>Zones</h2>
-        <div class="zone-list" id="zone-list"></div>
+        <div class="layers-head">
+          <h2>Layers</h2>
+          <button id="add-layer" class="add">+ Add layer</button>
+        </div>
+        <div class="picker" id="picker" hidden></div>
+        <div class="layers" id="layers"></div>
 
-        <h2>Weather</h2>
-        <div class="meters" id="meters"></div>
+        <details>
+          <summary>What it sees</summary>
+          <div class="meters" id="meters"></div>
+          <h2>Zones</h2>
+          <div class="zone-list" id="zone-list"></div>
+          <div class="key"><span>Original piece's key</span><strong id="key">–</strong></div>
+        </details>
 
         <details>
           <summary>How it works</summary>
-          <p>The picture is divided into zones: Sky, Ridge, Median and Road. Each has its own instrument. A steady pulse swings back and forth through them (sky, ridge, median, road, median, ridge…), and each zone plays a note from its own colors when the pulse reaches it. Hue picks the note, and gray areas play from their lightness. The pulse speeds up with traffic.</p>
-          <p>Paint is heard right away, in the instrument of the zone you're painting in. The sky's color sets the root of the chord, so painting the sky changes the harmony.</p>
-          <p>Choose <strong>Zones</strong> to redraw them for this camera: paint where the median runs, or where the sky ends. Your zones are saved in this browser for each camera.</p>
-          <p>Every vehicle on the Road zone plays a bell (trucks play bass). Its color picks the note, its size the register, and its speed how short and bright it is.</p>
-          <p>Slow features (light, warmth, haze, snow) set the mode, filter, reverb and wind, smoothed over tens of seconds like weather. The camera's elevation sets the key.</p>
+          <p>Everything starts silent. Each <strong>layer</strong> listens to one thing in the picture, plays one instrument and runs through its own effects. Turn layers on and off to build the piece up and strip it back.</p>
+          <p><strong>A color</strong>: choose Pick color and touch the picture, or tap a swatch under it. Held sounds swell as that color fills the frame; struck instruments play on the beat, louder when there's more of it. Its hue picks the note.</p>
+          <p><strong>A tripwire</strong>: choose Tripwire and drag a line across the road. Every vehicle that crosses it plucks that line's note. A few lines across the lanes make a harp the traffic plays.</p>
+          <p><strong>Vehicles</strong> play one note each (color picks the note, size the octave). <strong>Motion</strong> plays beats when the picture moves and hits hard on a sudden change. <strong>Light</strong> holds a chord that brightens with the picture. <strong>Zones</strong> play in turn on the pulse. <strong>The original piece</strong> is the full Sierra score (weather, chords, zones) as one layer.</p>
+          <p>Key, scale and tempo apply to every layer. Your layers are saved in this browser. Videos you open stay on your device.</p>
         </details>
       </aside>
     </main>

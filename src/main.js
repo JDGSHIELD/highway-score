@@ -1,9 +1,12 @@
-import { W, H, analyze } from './analysis.js';
+import { W, H, analyze, sample, setCaptionMask } from './analysis.js';
 import { ZONES, ZoneMap, zoneStats, zoneLayers } from './zones.js';
 import { loadCameras, loadImage } from './cameras.js';
 import { Score } from './music.js';
 import { Tracker } from './vehicles.js';
 import { playStream } from './video.js';
+import { Mixer, newLayer, SCALES, NOTE_NAMES } from './mixer.js';
+import { Palette } from './palette.js';
+import { LayerUI, swatchOf } from './layers-ui.js';
 
 const $ = (id) => document.getElementById(id);
 const view = $('view');
@@ -22,6 +25,9 @@ const [comp, compCtx] = makeCanvas({ willReadFrequently: true });
 const [paint, paintCtx] = makeCanvas();
 
 const score = new Score();
+const mixer = new Mixer();
+mixer.makeScore = () => score;
+const palette = new Palette();
 const tracker = new Tracker();
 const zm = new ZoneMap();
 tracker.zoneMap = zm.map;
@@ -51,7 +57,12 @@ const state = {
   layers: [],
   layersVersion: -1,
   glow: ZONES.map(() => -Infinity),
-  tool: 'paint',     // paint | zones
+  tool: 'pick',      // pick | wire | paint | zones
+  wireDraft: null,
+  lastPos: new Map(), // track id -> last position, for tripwire crossings
+  wireGlow: new Map(),
+  lastPalette: 0,
+  upload: null,
   zoneBrush: 1,
   rings: [],
   token: 0,
@@ -95,6 +106,9 @@ function drawSource(ctx) {
 async function selectCamera(cam) {
   const token = ++state.token;
   state.cam = cam;
+  setCaptionMask(true);
+  if (state.upload) { URL.revokeObjectURL(state.upload); state.upload = null; }
+  document.querySelector('.history').hidden = false;
   history.replaceState(null, '', `#${cam.id}`);
   score.setCamera(cam);
   zm.load(cam.id);
@@ -292,32 +306,53 @@ function applyBrush(from, to) {
 
 view.addEventListener('pointerdown', (e) => {
   view.setPointerCapture(e.pointerId);
+  const p = toImage(e);
+  if (state.tool === 'pick') { pickColorAt(p); return; }
+  if (state.tool === 'wire') { state.wireDraft = { x0: p.x, y0: p.y, x1: p.x, y1: p.y }; return; }
   brush.down = true;
-  brush.last = toImage(e);
+  brush.last = p;
   applyBrush(brush.last, brush.last);
 });
 view.addEventListener('pointermove', (e) => {
+  if (state.wireDraft) { const p = toImage(e); state.wireDraft.x1 = p.x; state.wireDraft.y1 = p.y; return; }
   if (!brush.down) return;
   const p = toImage(e);
   applyBrush(brush.last, p);
   brush.last = p;
 });
 const endStroke = () => {
+  if (state.wireDraft) {
+    const w = state.wireDraft;
+    state.wireDraft = null;
+    if (Math.hypot(w.x1 - w.x0, w.y1 - w.y0) > 10) addWire(w);
+    return;
+  }
   if (brush.down && state.tool === 'zones') zm.save();
   brush.down = false;
 };
 view.addEventListener('pointerup', endStroke);
 view.addEventListener('pointercancel', endStroke);
 
+const TOOL_HINTS = {
+  pick: 'Touch anything in the picture to give its color a sound.',
+  wire: 'Drag a line across the road. Each vehicle that crosses it plucks a note.',
+  paint: 'Paint on the picture. The layers hear the paint as part of the road.',
+  zones: 'Repaint where the sky, ridge, median and road are for this camera.',
+};
 function setTool(tool) {
   state.tool = tool;
-  $('tool-paint').setAttribute('aria-pressed', String(tool === 'paint'));
-  $('tool-zones').setAttribute('aria-pressed', String(tool === 'zones'));
+  for (const t of ['pick', 'wire', 'paint', 'zones']) $(`tool-${t}`).setAttribute('aria-pressed', String(tool === t));
+  const drawing = tool === 'paint' || tool === 'zones';
   $('swatches').hidden = tool !== 'paint';
   $('zone-swatches').hidden = tool !== 'zones';
   $('reset-zones').hidden = tool !== 'zones';
   $('clear').hidden = tool !== 'paint';
   $('fade-wrap').hidden = tool !== 'paint';
+  $('brush-wrap').hidden = !drawing;
+  $('eraser').hidden = !drawing;
+  $('clear-wires').hidden = tool !== 'wire';
+  $('tool-hint').textContent = TOOL_HINTS[tool];
+  view.style.cursor = tool === 'pick' ? 'copy' : 'crosshair';
 }
 
 function buildZoneSwatches() {
@@ -337,6 +372,9 @@ function buildZoneSwatches() {
   });
 }
 $('tool-paint').addEventListener('click', () => setTool('paint'));
+$('tool-pick').addEventListener('click', () => setTool('pick'));
+$('tool-wire').addEventListener('click', () => setTool('wire'));
+$('clear-wires').addEventListener('click', () => { mixer.layers = mixer.layers.filter((l) => l.source.type !== 'wire'); ui.commit(); });
 $('tool-zones').addEventListener('click', () => setTool('zones'));
 $('reset-zones').addEventListener('click', () => zm.reset());
 
@@ -381,7 +419,9 @@ function frame(now) {
   viewCtx.drawImage(comp, 0, 0, view.width, view.height);
   drawZones(now);
   if ($('show-sight').checked) drawTracks();
+  drawWires(now);
   drawRings(now);
+  ui.animate(now);
 
   requestAnimationFrame(frame);
 }
@@ -393,15 +433,21 @@ function listen(now) {
     const sec = (now - state.lastTrack) / 1000;
     state.lastTrack = now;
     const data = compCtx.getImageData(0, 0, W, H);
-    for (const v of tracker.update(data, Math.min(sec, 0.5), now)) score.vehicle(v);
+    for (const v of tracker.update(data, Math.min(sec, 0.5), now)) { score.vehicle(v); mixer.vehicle(v); }
+    checkWires();
   }
 
   // Zones listen fast, so paint is heard right away.
   if (now - state.lastZones > ZONE_MS) {
     state.lastZones = now;
-    const stats = zoneStats(compCtx.getImageData(0, 0, W, H), zm);
+    const zdata = compCtx.getImageData(0, 0, W, H);
+    const stats = zoneStats(zdata, zm);
     score.setZones(stats);
     renderZonePanel(stats);
+    const colorLayers = mixer.layers.filter((l) => l.source.type === 'color').map((l) => ({ id: l.id, rgb: l.source.rgb, tol: l.source.tol }));
+    const read = palette.read(zdata, colorLayers, ZONE_MS / 1000);
+    mixer.update({ zones: stats, presence: read.presence, motion: read.motion, onset: read.onset });
+    if (now - state.lastPalette > 600) { state.lastPalette = now; renderPalette(); }
   }
 
   if (now - state.lastAnalysis > 400) {
@@ -413,6 +459,7 @@ function listen(now) {
     state.lastData = data;
     state.lastAnalysis = now;
     score.update(features, sec);
+    mixer.inputs.brightness = features.brightness;
     renderMeters(features);
   }
 }
@@ -528,15 +575,198 @@ function renderMeters(raw) {
   if (keyText !== lastKey) { $('key').textContent = keyText; lastKey = keyText; }
 }
 
+/* ---------- layers ---------- */
+
+const LAYERS_KEY = 'hs:layers';
+function loadLayers() {
+  try { const saved = JSON.parse(localStorage.getItem(LAYERS_KEY)); if (Array.isArray(saved)) return saved; } catch { /* fine */ }
+  return [];
+}
+function saveLayers() {
+  try { localStorage.setItem(LAYERS_KEY, JSON.stringify(mixer.layers)); } catch { /* fine */ }
+}
+mixer.layers = loadLayers();
+const ui = new LayerUI({
+  root: $('layers'), picker: $('picker'), mixer, save: saveLayers,
+  onPick: () => setTool('pick'),
+  onWire: () => setTool('wire'),
+});
+$('add-layer').addEventListener('click', () => { $('picker').hidden = !$('picker').hidden; });
+
+const colorName = ({ h, s, v }) => {
+  if (v < 0.18) return 'Black';
+  if (s < 0.18) return v > 0.8 ? 'White' : 'Gray';
+  return ['Red', 'Orange', 'Yellow', 'Lime', 'Green', 'Teal', 'Cyan', 'Sky blue', 'Blue', 'Violet', 'Magenta', 'Pink'][Math.round(h / 30) % 12];
+};
+function addColorLayer(rgb) {
+  const c = hsvOf(rgb);
+  // Tapping a color that already has a layer switches that layer on or off instead.
+  const near = mixer.layers.find((l) => l.source.type === 'color' && Math.hypot(...l.source.rgb.map((x, i) => x - rgb[i])) < 30);
+  if (near) { near.on = !near.on; ui.commit(); return; }
+  const layer = newLayer({ type: 'color', rgb: rgb.map(Math.round), tol: 0.14, hsv: { h: c.h, s: c.s, l: c.v } }, { name: colorName(c) });
+  ui.add(layer);
+}
+function hsvOf([r, g, b]) {
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  let h = 0;
+  if (d) { h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4; h = (h * 60 + 360) % 360; }
+  return { h, s: max ? d / max : 0, v: max / 255 };
+}
+function pickColorAt(p) {
+  const c = sample(compCtx.getImageData(0, 0, W, H), p.x, p.y);
+  addColorLayer([c.r, c.g, c.b]);
+  state.rings.push({ x: p.x, y: p.y, vel: 0.4, label: '', born: performance.now(), color: `rgb(${Math.round(c.r)},${Math.round(c.g)},${Math.round(c.b)})` });
+}
+
+function renderPalette() {
+  const wrap = $('palette');
+  const top = palette.top(10);
+  wrap.replaceChildren(...top.map((t) => {
+    const b = document.createElement('button');
+    b.className = 'pal';
+    const active = mixer.layers.find((l) => l.source.type === 'color' && l.on && Math.hypot(...l.source.rgb.map((x, i) => x - t.rgb[i])) < 40);
+    b.setAttribute('aria-pressed', String(!!active));
+    b.innerHTML = `<i style="background: rgb(${t.rgb.join(',')})"></i><span>${Math.round(t.share * 100)}%</span>`;
+    b.setAttribute('aria-label', `${colorName(hsvOf(t.rgb))}, ${Math.round(t.share * 100)} percent of the picture`);
+    b.addEventListener('click', () => addColorLayer(t.rgb));
+    return b;
+  }));
+}
+
+/* ---------- tripwires ---------- */
+
+function addWire(w) {
+  const wires = mixer.layers.filter((l) => l.source.type === 'wire');
+  const n = SCALES[mixer.scale].length;
+  // Each new string is the next note up, so a few lines across the lanes make a harp.
+  const degree = [0, 2, 4, 1, 3, 5, 7][wires.length % 7] % (n * 2);
+  ui.add(newLayer({ type: 'wire', ...w, degree }, { name: `Tripwire ${wires.length + 1}` }));
+}
+
+const cross = (ax, ay, bx, by, cx, cy, dx, dy) => {
+  const d = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx);
+  if (!d) return false;
+  const t = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / d;
+  const u = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / d;
+  return t >= 0 && t <= 1 && u >= 0 && u <= 1;
+};
+function checkWires() {
+  const wires = mixer.layers.filter((l) => l.source.type === 'wire');
+  const seen = new Set();
+  for (const t of tracker.tracks) {
+    if (t.missed > 0 || t.age < 3) continue;
+    seen.add(t.id);
+    const last = state.lastPos.get(t.id);
+    state.lastPos.set(t.id, { x: t.x, y: t.y });
+    if (!last) continue;
+    for (const l of wires) {
+      const s = l.source;
+      if (cross(last.x, last.y, t.x, t.y, s.x0, s.y0, s.x1, s.y1)) {
+        mixer.wire(l, t.speed, t.x, t.y);
+        state.wireGlow.set(l.id, performance.now());
+      }
+    }
+  }
+  for (const id of state.lastPos.keys()) if (!seen.has(id)) state.lastPos.delete(id);
+}
+
+function drawWires(now) {
+  viewCtx.save();
+  viewCtx.lineCap = 'round';
+  viewCtx.font = '600 13px ui-sans-serif, system-ui, sans-serif';
+  for (const l of mixer.layers) {
+    if (l.source.type !== 'wire') continue;
+    const s = l.source;
+    const glow = Math.max(0, 1 - (now - (state.wireGlow.get(l.id) || -1e9)) / 700);
+    viewCtx.globalAlpha = l.on ? 0.55 + 0.45 * glow : 0.25;
+    viewCtx.strokeStyle = glow > 0 ? '#fff' : '#f0b429';
+    viewCtx.lineWidth = 2 + glow * 4;
+    viewCtx.beginPath();
+    viewCtx.moveTo(s.x0 * SCALE, s.y0 * SCALE);
+    // A plucked string wobbles for a moment.
+    const mx = ((s.x0 + s.x1) / 2) * SCALE, my = ((s.y0 + s.y1) / 2) * SCALE;
+    const wob = glow * 8 * Math.sin(now / 30);
+    const len = Math.hypot(s.x1 - s.x0, s.y1 - s.y0) || 1;
+    viewCtx.quadraticCurveTo(mx - ((s.y1 - s.y0) / len) * wob, my + ((s.x1 - s.x0) / len) * wob, s.x1 * SCALE, s.y1 * SCALE);
+    viewCtx.stroke();
+    viewCtx.fillStyle = '#fff';
+    viewCtx.fillText(`${l.name.replace('Tripwire ', '#')} · ${mixer.previewNote(l)}`, s.x1 * SCALE + 6, s.y1 * SCALE + 4);
+  }
+  if (state.wireDraft) {
+    const w = state.wireDraft;
+    viewCtx.globalAlpha = 0.9;
+    viewCtx.setLineDash([6, 6]);
+    viewCtx.strokeStyle = '#f0b429';
+    viewCtx.lineWidth = 3;
+    viewCtx.beginPath();
+    viewCtx.moveTo(w.x0 * SCALE, w.y0 * SCALE);
+    viewCtx.lineTo(w.x1 * SCALE, w.y1 * SCALE);
+    viewCtx.stroke();
+  }
+  viewCtx.restore();
+}
+
+mixer.onNote = (n) => {
+  const l = mixer.layers.find((x) => x.id === n.layerId);
+  const color = n.rgb ? `rgb(${n.rgb.map(Math.round).join(',')})` : l ? swatchOf(l) : '#fff';
+  state.rings.push({ x: n.x, y: n.y, vel: n.vel, label: n.note, born: performance.now(), color });
+};
+
+/* ---------- key, scale, tempo ---------- */
+
+function buildGlobals() {
+  const keySel = $('key-root');
+  keySel.innerHTML = NOTE_NAMES.map((n, i) => `<option value="${i}">${n}</option>`).join('');
+  $('scale').innerHTML = Object.keys(SCALES).map((s) => `<option>${s}</option>`).join('');
+  try {
+    const g = JSON.parse(localStorage.getItem('hs:globals'));
+    if (g) { mixer.root = g.root; mixer.scale = g.scale in SCALES ? g.scale : mixer.scale; mixer.bpm = g.bpm; }
+  } catch { /* fine */ }
+  keySel.value = mixer.root;
+  $('scale').value = mixer.scale;
+  $('bpm').value = mixer.bpm;
+  $('bpm-v').textContent = mixer.bpm;
+  const saveG = () => { try { localStorage.setItem('hs:globals', JSON.stringify({ root: mixer.root, scale: mixer.scale, bpm: mixer.bpm })); } catch { /* fine */ } };
+  keySel.addEventListener('change', () => { mixer.root = Number(keySel.value); saveG(); ui.render(); });
+  $('scale').addEventListener('change', (e) => { mixer.scale = e.target.value; saveG(); ui.render(); });
+  $('bpm').addEventListener('input', (e) => { mixer.setBpm(Number(e.target.value)); $('bpm-v').textContent = e.target.value; saveG(); });
+}
+
+/* ---------- your own video ---------- */
+
+$('upload').addEventListener('change', (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  ++state.token;
+  stopDrift();
+  clearInterval(state.stillTimer);
+  state.stream?.stop();
+  if (state.upload) URL.revokeObjectURL(state.upload);
+  state.upload = url;
+  const video = document.createElement('video');
+  video.muted = true; video.playsInline = true; video.loop = true; video.src = url;
+  state.stream = { video, stop() { video.pause(); video.removeAttribute('src'); video.load(); } };
+  state.cam = { id: 'upload', name: file.name, elevation: 5000, history: [], historyMinutes: 15 };
+  state.mode = 'live';
+  setCaptionMask(false);
+  zm.load(`upload:${file.name}`);
+  document.querySelector('.history').hidden = true;
+  $('camera-meta').textContent = 'Your video · it stays on this device';
+  video.addEventListener('playing', () => { state.videoOk = true; showVideo(); setStatus(`${file.name} · your video, looping`); }, { once: true });
+  video.play().catch(() => setStatus('This video could not be played in the browser. Try an MP4 or MOV.'));
+  e.target.value = '';
+});
+
 /* ---------- wiring ---------- */
 
 $('listen').addEventListener('click', async () => {
-  if (score.playing) {
-    score.stop();
-    $('listen').textContent = 'Listen';
+  if (mixer.playing) {
+    mixer.stop();
+    $('listen').textContent = 'Play';
   } else {
     $('listen').textContent = 'Starting…';
-    await score.start();
+    await mixer.start();
     $('listen').textContent = 'Stop';
   }
 });
@@ -548,13 +778,18 @@ async function init() {
   buildSwatches();
   buildZoneSwatches();
   buildZonePanel();
-  setTool('paint');
   buildMeters();
+  buildGlobals();
+  ui.renderPicker();
+  ui.trackOpen();
+  ui.render();
+  setTool('pick');
   requestAnimationFrame(frame);
+  $('listen').disabled = false; // layers can play from any source, including your own video
   try {
     state.cameras = await loadCameras();
   } catch {
-    setStatus('Couldn’t reach Caltrans. Try reloading in a minute.');
+    setStatus('Couldn’t reach Caltrans. Try reloading in a minute, or use your own video.');
     return;
   }
   const select = $('camera');
@@ -576,9 +811,9 @@ async function init() {
   select.value = start.id;
   $('listen').disabled = false;
   await selectCamera(start);
-  setInterval(() => { if (state.mode === 'live') buildStrip(); }, STRIP_REFRESH_MS);
+  setInterval(() => { if (state.mode === 'live' && state.cam?.id !== 'upload') buildStrip(); }, STRIP_REFRESH_MS);
 }
 
 init();
 
-if (import.meta.env.DEV) window.__score = { state, tracker, score };
+if (import.meta.env.DEV) window.__score = { state, tracker, score, mixer, palette };

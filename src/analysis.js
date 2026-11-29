@@ -13,6 +13,15 @@ for (const [x0, y0, x1, y1] of MASKS) {
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) masked[y * W + x] = 1;
 }
 
+// Uploaded videos have no Caltrans caption, so the mask can be switched off.
+export function setCaptionMask(on) {
+  masked.fill(0);
+  if (!on) return;
+  for (const [x0, y0, x1, y1] of MASKS) {
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) masked[y * W + x] = 1;
+  }
+}
+
 export const READABLE = { x0: 4, x1: W - 4, y0: 54, y1: H - 4 };
 
 const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));

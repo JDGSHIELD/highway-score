@@ -4,7 +4,27 @@ The Sierra passes, read as aleatoric music.
 
 Live Caltrans video from Donner Pass, Echo Summit and Lake Tahoe (District 3, every streaming camera above 3,000 ft) is analyzed in the browser. The rules are fixed and the road decides what plays: weather and light set the harmony, and every passing vehicle plays a note. Visitors can paint on the video, and the music hears the paint as part of the road.
 
-## How the image becomes music
+## Layers (the instrument)
+
+The page starts silent. Every sound is a **layer** with three parts: what it listens to, what it sounds like, and its effects. Layers are switched on and off with one tap, so a piece is built up and stripped back by hand.
+
+| Listens to | Behaviour |
+|---|---|
+| A color | Pick it from the picture (Pick color tool) or the live palette strip. Held instruments swell as the color fills the frame; struck ones play on the beat, louder with more of it. Hue picks the note. |
+| A tripwire | A line drawn across the road. Every vehicle crossing it plucks the line's note; several lines make a harp the traffic plays. |
+| Every vehicle | One note per vehicle (color picks the note, size the octave). |
+| Motion | Beats when the picture moves, a hard hit on a sudden change. |
+| Light | A held chord whose brightness follows the picture. |
+| A zone | Sky, ridge, median or road, played in turn on the pulse. |
+| The original piece | The weather/zone score below, as a single layer. |
+
+Instruments: sampled piano, harp, guitar, xylophone, cello and flute (in `public/samples`, CC-BY 3.0, see `public/samples/CREDITS.md`), plus synth bell, pluck, glass, drums, and held pad, drone, organ and wind. Effects per layer: echo (in time with the tempo), reverb, drive and muffle. Key, scale and tempo are global. Layers are saved in the browser.
+
+**Your own video** plays from a file on the device and is never uploaded.
+
+## The original piece
+
+### How the image becomes music
 
 ### Zones and the pulse
 

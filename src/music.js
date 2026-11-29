@@ -59,7 +59,9 @@ export class Score {
   }
 
   async build() {
-    const master = new Tone.Limiter(-1).toDestination();
+    // The mixer connects this output into the score's layer.
+    this.output = new Tone.Gain(0);
+    const master = this.output;
     this.reverb = new Tone.Reverb({ decay: 11, preDelay: 0.08, wet: 0.45 }).connect(master);
     await this.reverb.generate();
     this.lowpass = new Tone.Filter({ type: 'lowpass', frequency: 1200, rolloff: -24, Q: 0.3 }).connect(this.reverb);
@@ -138,9 +140,7 @@ export class Score {
   async start() {
     await Tone.start();
     if (!this.built) await this.build();
-    Tone.Destination.volume.cancelScheduledValues(Tone.now());
-    Tone.Destination.volume.value = -60;
-    Tone.Destination.volume.rampTo(0, 3);
+    this.output.gain.rampTo(1, 3);
     this.playing = true;
     this.chordLoop();
     this.pulseLoop();
@@ -150,7 +150,7 @@ export class Score {
     this.playing = false;
     clearTimeout(this.chordTimer);
     clearTimeout(this.pulseTimer);
-    Tone.Destination.volume.rampTo(-60, 2);
+    this.output?.gain.rampTo(0, 2);
     this.pad?.releaseAll(Tone.now() + 2);
   }
 
