@@ -1,0 +1,111 @@
+// The picture read as signals, the way a TV engineer would see it:
+//   scan  – one horizontal line of brightness, left to right (an oscilloscope trace)
+//   levels – how much of the picture sits at each brightness, dark to light (a waveform monitor)
+//   detail – how much fine vs coarse detail there is across the picture (a spectrum)
+// Each comes out as 64 values between 0 and 1, plus 8 bands for EQ and
+// 16 harmonics for using it as an instrument's wave shape.
+import { W, H, masked } from './analysis.js';
+
+const N = 64;
+const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
+
+// Harmonic strengths of one cycle of a waveform: lets any trace become a sound.
+export function partialsOf(wave, count = 16) {
+  const mean = wave.reduce((s, v) => s + v, 0) / wave.length;
+  const out = [];
+  for (let k = 1; k <= count; k++) {
+    let re = 0, im = 0;
+    for (let i = 0; i < wave.length; i++) {
+      const a = (2 * Math.PI * k * i) / wave.length;
+      re += (wave[i] - mean) * Math.cos(a);
+      im -= (wave[i] - mean) * Math.sin(a);
+    }
+    out.push(Math.hypot(re, im));
+  }
+  const max = Math.max(...out, 1e-6);
+  const p = out.map((v) => +(v / max).toFixed(3));
+  return p[0] > 0.02 ? p : [1, ...p.slice(1)];
+}
+
+function bands(arr, n = 8) {
+  const out = [];
+  const step = arr.length / n;
+  for (let b = 0; b < n; b++) {
+    let s = 0;
+    for (let i = Math.floor(b * step); i < Math.floor((b + 1) * step); i++) s += arr[i];
+    out.push(s / step);
+  }
+  const max = Math.max(...out, 1e-6);
+  return out.map((v) => v / max);
+}
+
+const lum = (px, o) => (0.2126 * px[o] + 0.7152 * px[o + 1] + 0.0722 * px[o + 2]) / 255;
+
+export function readSignals(data, scanYs = []) {
+  const px = data.data;
+
+  // Scan lines: brightness along a row (averaged over 3 rows), 64 points.
+  const scan = new Map();
+  for (const yf of scanYs) {
+    const key = Math.round(yf * 100) / 100;
+    if (scan.has(key)) continue;
+    const yc = Math.round(clamp(key) * (H - 3)) + 1;
+    const arr = new Array(N).fill(0);
+    for (let i = 0; i < N; i++) {
+      const x = Math.floor((i / N) * W);
+      let s = 0;
+      for (let dy = -1; dy <= 1; dy++) s += lum(px, ((yc + dy) * W + x) * 4);
+      arr[i] = s / 3;
+    }
+    scan.set(key, { wave: arr, bands: bands(arr), partials: partialsOf(arr) });
+  }
+
+  // Levels: a brightness histogram, dark (left) to light (right).
+  const hist = new Array(N).fill(0);
+  let n = 0;
+  for (let i = 0; i < W * H; i += 3) {
+    if (masked[i]) continue;
+    hist[Math.min(N - 1, Math.floor(lum(px, i * 4) * N))]++;
+    n++;
+  }
+  const hmax = Math.max(...hist, 1);
+  const levels = hist.map((v) => Math.sqrt(v / hmax));
+
+  // Detail: average spectrum of rows (coarse shapes on the left, fine detail on the right).
+  const spec = new Array(N).fill(0);
+  const rows = 12;
+  const row = new Float32Array(128);
+  for (let r = 0; r < rows; r++) {
+    const y = Math.floor(((r + 0.5) / rows) * H);
+    for (let i = 0; i < 128; i++) row[i] = lum(px, (y * W + Math.floor((i / 128) * W)) * 4);
+    const mean = row.reduce((s, v) => s + v, 0) / 128;
+    for (let k = 1; k <= N; k++) {
+      let re = 0, im = 0;
+      for (let i = 0; i < 128; i += 2) {
+        const a = (2 * Math.PI * k * i) / 128;
+        re += (row[i] - mean) * Math.cos(a);
+        im -= (row[i] - mean) * Math.sin(a);
+      }
+      spec[k - 1] += Math.hypot(re, im) * Math.sqrt(k); // tilt so fine detail isn't drowned out
+    }
+  }
+  const smax = Math.max(...spec, 1e-6);
+  const detail = spec.map((v) => v / smax);
+
+  return {
+    scan,
+    levels: { wave: levels, bands: bands(levels), partials: partialsOf(levels) },
+    detail: { wave: detail, bands: bands(detail), partials: partialsOf(detail) },
+  };
+}
+
+export const SIGNALS = {
+  scan: { label: 'Scan line', hint: 'Brightness along one line of the picture, like an oscilloscope.' },
+  levels: { label: 'Levels', hint: 'How much of the picture is dark, mid and bright.' },
+  detail: { label: 'Detail', hint: 'Coarse shapes vs fine detail, like a spectrum analyzer.' },
+};
+export const APPLY = {
+  shape: { label: 'Wave shape', hint: 'The signal becomes the shape of this layer’s sound.' },
+  eq: { label: 'EQ (whole mix)', hint: 'The signal’s 8 bands lift or cut bass to treble across every layer.' },
+  volume: { label: 'Volume (whole mix)', hint: 'The signal’s overall height turns the whole mix up and down.' },
+};

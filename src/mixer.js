@@ -28,6 +28,7 @@ export const SOURCES = {
   wire: { label: 'A tripwire', hint: 'A string across the road: plucked whenever a vehicle crosses it.' },
   motion: { label: 'Motion', hint: 'Hits on the beat when the picture moves. Big changes hit hardest.' },
   light: { label: 'Light', hint: 'A held chord. Brighter picture, brighter sound.' },
+  signal: { label: 'A signal', hint: 'A scan line, the levels or the detail spectrum, used as a wave shape, an EQ or a volume.' },
   score: { label: 'The original piece', hint: 'The full Sierra score (weather, zones, pulse) as one layer.' },
 };
 
@@ -42,6 +43,7 @@ export function newLayer(source, extra = {}) {
     wire: { inst: 'harp', name: 'Tripwire' },
     motion: { inst: 'drums', name: 'Motion' },
     light: { inst: 'drone', name: 'Light' },
+    signal: { inst: 'drone', name: 'Signal', wave: 'picture' },
     score: { inst: 'none', name: 'Original piece' },
   }[source.type];
   return {
@@ -67,7 +69,8 @@ export class Mixer {
     this.bpm = 76;
     this.started = false;
     this.playing = false;
-    this.inputs = { presence: new Map(), zones: [], motion: 0, brightness: 0.5 };
+    this.inputs = { presence: new Map(), zones: [], motion: 0, brightness: 0.5, signals: null };
+    this.eqGains = new Array(8).fill(0);
     this.beat = 0;
     this.zoneCursor = 0;
     this.onNote = null;        // ({ layerId, x, y, note, rgb }) => void
@@ -97,7 +100,12 @@ export class Mixer {
     await Tone.start();
     if (!this.started) {
       this.master = new Tone.Limiter(-1).toDestination();
-      this.out = new Tone.Gain(0).connect(this.master);
+      // The whole mix runs through an 8-band EQ and a volume that signal layers can drive.
+      this.eqFreqs = [60, 120, 250, 500, 1000, 2000, 4000, 8000];
+      this.eq = this.eqFreqs.map((f, i) => new Tone.Filter({ frequency: f, type: i === 0 ? 'lowshelf' : i === 7 ? 'highshelf' : 'peaking', Q: 1.1, gain: 0 }));
+      this.mixVol = new Tone.Gain(1);
+      this.out = new Tone.Gain(0);
+      this.out.chain(...this.eq, this.mixVol, this.master);
       this.reverb = new Tone.Reverb({ decay: 7, preDelay: 0.05, wet: 1 }).connect(this.out);
       await this.reverb.generate();
       Tone.Transport.bpm.value = this.bpm;
@@ -128,7 +136,8 @@ export class Mixer {
   ensureVoice(layer) {
     if (!this.started) return null;
     let v = this.voices.get(layer.id);
-    if (v && v.instId === layer.inst) return v;
+    const instKey = `${layer.inst}:${layer.wave || ''}:${layer.source.apply || ''}`;
+    if (v && v.instId === instKey) return v;
     if (!v) {
       const gain = new Tone.Gain(0);
       const drive = new Tone.Distortion({ distortion: 0.4, wet: 0 });
@@ -148,8 +157,11 @@ export class Mixer {
     }
     v.inst?.releaseAll();
     v.inst?.dispose();
-    v.inst = layer.inst === 'none' ? null : makeInstrument(layer.inst, v.gain);
-    v.instId = layer.inst;
+    const noInst = layer.inst === 'none' || (layer.source.type === 'signal' && layer.source.apply !== 'shape');
+    const shapeFromSignal = layer.source.type === 'signal' && layer.source.apply === 'shape';
+    v.inst = noInst ? null : makeInstrument(layer.inst, v.gain, shapeFromSignal ? 'picture' : layer.wave);
+    v.instId = instKey;
+    v.lastWave = 0;
     this.applyFx(layer);
     return v;
   }
@@ -195,14 +207,42 @@ export class Mixer {
   /* ---------- listening ---------- */
 
   // Called every ~150 ms with what the picture looks like right now.
+  // The signal a layer reads: its own (signal layers) or a scan line (picture waves).
+  signalFor(l) {
+    const s = this.inputs.signals;
+    if (!s) return null;
+    if (l.source.type === 'signal' && l.source.signal !== 'scan') return s[l.source.signal];
+    const y = l.source.type === 'signal' ? l.source.y : l.scanY ?? 0.6;
+    return s.scan.get(Math.round(y * 100) / 100) || null;
+  }
+
   update(inputs) {
     Object.assign(this.inputs, inputs);
     if (!this.started) return;
+    const eqBands = [];
+    let mixLevel = 1;
+    const now = performance.now();
     for (const l of this.layers) {
       const v = this.voices.get(l.id);
       if (!v) continue;
       const info = instrumentInfo(l.inst);
       let level = l.on ? 1 : 0;
+
+      // Picture-shaped waves: the signal's harmonics become the instrument's timbre.
+      const usesPicture = l.wave === 'picture' || (l.source.type === 'signal' && l.source.apply === 'shape');
+      if (usesPicture && v.inst?.setPartials && now - v.lastWave > 250) {
+        const sig = this.signalFor(l);
+        if (sig) { v.inst.setPartials(sig.partials); v.lastWave = now; }
+      }
+
+      if (l.source.type === 'signal') {
+        const sig = this.signalFor(l);
+        const mean = sig ? sig.wave.reduce((a, b) => a + b, 0) / sig.wave.length : 0;
+        v.level = mean;
+        if (l.on && sig && l.source.apply === 'eq') eqBands.push(sig.bands.map((b) => (b - 0.5) * 2 * l.vol));
+        if (l.on && sig && l.source.apply === 'volume') mixLevel *= 1 - l.vol + l.vol * Math.min(1, mean * 1.6);
+        if (l.source.apply === 'shape' && v.inst?.hold) v.inst.hold(l.on ? [this.degreeToMidi(0, 48 + 12 * l.octave + (info.shift || 0))] : []);
+      }
 
       if (l.source.type === 'color') {
         const p = this.inputs.presence.get(l.id);
@@ -230,6 +270,10 @@ export class Mixer {
       }
       v.gain.gain.rampTo(level * l.vol * (this.playing ? 1 : 0), 0.25);
     }
+    // Signal layers set as EQ shape the whole mix: each band lifts or cuts up to 15 dB.
+    this.eqGains = this.eqFreqs.map((_, b) => eqBands.length ? Math.max(-15, Math.min(15, (eqBands.reduce((s, e) => s + e[b], 0) / eqBands.length) * 15)) : 0);
+    this.eq.forEach((f, b) => f.gain.linearRampTo(this.eqGains[b], 0.3)); // dB can cross zero, so ramp linearly
+    this.mixVol.gain.rampTo(mixLevel, 0.3);
     // A sudden big change in the picture (a cut, a flash) hits motion layers at once.
     if (this.playing && inputs.onset) {
       for (const l of this.layers) if (l.on && l.source.type === 'motion' && Math.random() < l.chance) this.strike(l, 0.95, 36, Tone.now() + 0.01, 160, 90);
@@ -261,6 +305,12 @@ export class Mixer {
         const m = this.inputs.motion;
         if (m < 0.06) continue;
         this.strike(l, clamp(0.2 + m), this.degreeToMidi(Math.floor(m * 5), 36 + 12 * l.octave), time, 160, 90);
+      } else if (l.source.type === 'signal' && l.source.apply === 'shape') {
+        // Struck instruments play the signal's peak: where along the trace it is highest.
+        const sig = this.signalFor(l);
+        if (!sig) continue;
+        const peak = sig.wave.indexOf(Math.max(...sig.wave)) / sig.wave.length;
+        this.strike(l, 0.3 + 0.5 * Math.max(...sig.wave), this.degreeToMidi(Math.floor(peak * SCALES[this.scale].length * 2), 48 + 12 * l.octave), time, peak * 320, 90);
       } else if (l.source.type === 'light' && this.beat % 4 === 0) {
         this.strike(l, 0.3 + 0.5 * this.inputs.brightness, this.degreeToMidi(Math.floor(this.inputs.brightness * 7), 48 + 12 * l.octave), time, 160, 30);
       }

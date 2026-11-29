@@ -1,5 +1,6 @@
 // The layer list: each card is one sound you can switch on and off and shape.
-import { INSTRUMENTS, instrumentInfo } from './instruments.js';
+import { INSTRUMENTS, WAVES, instrumentInfo } from './instruments.js';
+import { SIGNALS, APPLY } from './signals.js';
 import { SOURCES, FX, SCALES, NOTE_NAMES, newLayer } from './mixer.js';
 import { ZONES } from './zones.js';
 
@@ -18,7 +19,7 @@ export function swatchOf(l) {
   const s = l.source;
   if (s.type === 'color') return `rgb(${s.rgb.map(Math.round).join(',')})`;
   if (s.type === 'zone') return `rgb(${ZONES[s.zone - 1].rgb.join(',')})`;
-  return { vehicles: '#e9e4d8', wire: '#f0b429', motion: '#c86bfa', light: '#fff3c4', score: '#7fb3b0' }[s.type];
+  return { vehicles: '#e9e4d8', wire: '#f0b429', motion: '#c86bfa', light: '#fff3c4', score: '#7fb3b0', signal: '#7cc4ff' }[s.type];
 }
 
 function describe(l, mixer) {
@@ -26,6 +27,7 @@ function describe(l, mixer) {
   if (s.type === 'color') return `Listens for this color · ${pct(s.tol)} tolerance`;
   if (s.type === 'zone') return `Listens to the ${ZONES[s.zone - 1].name.toLowerCase()} on the pulse`;
   if (s.type === 'wire') return `Plucked when a vehicle crosses · ${mixer.previewNote(l)}`;
+  if (s.type === 'signal') return `${SIGNALS[s.signal].label} → ${APPLY[s.apply].label.toLowerCase()}`;
   return SOURCES[s.type].hint;
 }
 
@@ -63,6 +65,7 @@ export class LayerUI {
         <button class="tile" data-add="wire"><b>A tripwire</b><span>Draw a line across the road</span></button>
         <button class="tile" data-add="motion"><b>Motion</b><span>Beats when the picture moves</span></button>
         <button class="tile" data-add="light"><b>Light</b><span>A held chord that brightens with the day</span></button>
+        <button class="tile" data-add="signal"><b>A signal</b><span>A scan line, the levels or the detail, as a wave shape, EQ or volume</span></button>
         <button class="tile" data-add="score"><b>The original piece</b><span>The whole Sierra score as one layer</span></button>
       </div>
       <p class="pick-hint">Or a zone of the picture, played on the pulse:</p>
@@ -77,7 +80,8 @@ export class LayerUI {
     if (type === 'color') return this.onPick();
     if (type === 'wire') return this.onWire();
     if (type === 'score' && this.layers.some((l) => l.source.type === 'score')) return;
-    const src = type === 'zone' ? { type, zone: Number(b.dataset.zone) } : { type };
+    const src = type === 'zone' ? { type, zone: Number(b.dataset.zone) }
+      : type === 'signal' ? { type, signal: 'scan', apply: 'shape', y: 0.6 } : { type };
     const layer = newLayer(src);
     if (type === 'zone') layer.name = ZONES[src.zone - 1].name;
     this.add(layer);
@@ -98,7 +102,8 @@ export class LayerUI {
   card(l) {
     const info = instrumentInfo(l.inst);
     const s = l.source;
-    const fx = FX.map((f) => `<button class="chip" data-fx="${f.id}" aria-pressed="${l.fx[f.id].on}">${f.label}</button>`).join('');
+    const noInst = s.type === 'signal' && s.apply !== 'shape';
+    const fx = noInst ? '' : FX.map((f) => `<button class="chip" data-fx="${f.id}" aria-pressed="${l.fx[f.id].on}">${f.label}</button>`).join('');
     const fxAmt = FX.filter((f) => l.fx[f.id].on).map((f) =>
       `<label class="mini">${f.label}<input type="range" min="0" max="1" step="0.01" data-fxamt="${f.id}" value="${l.fx[f.id].amt}"></label>`).join('');
     const degreeSel = s.type === 'wire'
@@ -115,10 +120,19 @@ export class LayerUI {
         <button class="icon" data-act="remove" aria-label="Remove ${esc(l.name)}">✕</button>
       </div>
       <canvas class="scope" data-scope="${l.id}" aria-hidden="true"></canvas>
-      <div class="layer-row">
-        <select data-k="inst" aria-label="Instrument">${instOptions(l.inst, s.type === 'score')}</select>
-        <label class="vol" aria-label="Volume"><input type="range" min="0" max="1" step="0.01" data-k="vol" value="${l.vol}"></label>
+      ${s.type === 'signal' ? `<div class="layer-row">
+        <label class="mini">Reads<select data-k="signal">${Object.entries(SIGNALS).map(([k, v]) => `<option value="${k}"${k === s.signal ? ' selected' : ''}>${esc(v.label)}</option>`).join('')}</select></label>
+        <label class="mini">Used as<select data-k="apply">${Object.entries(APPLY).map(([k, v]) => `<option value="${k}"${k === s.apply ? ' selected' : ''}>${esc(v.label)}</option>`).join('')}</select></label>
       </div>
+      ${s.signal === 'scan' ? `<label class="mini">Scan line height<input type="range" min="0.02" max="0.98" step="0.01" data-k="y" value="${s.y}"></label>` : ''}` : ''}
+      <div class="layer-row">
+        ${noInst ? `<span class="mini">${s.apply === 'eq' ? 'Amount of EQ' : 'Amount'}</span>` : `<select data-k="inst" aria-label="Instrument">${instOptions(l.inst, s.type === 'score')}</select>`}
+        <label class="vol" aria-label="${noInst ? 'Amount' : 'Volume'}"><input type="range" min="0" max="1" step="0.01" data-k="vol" value="${l.vol}"></label>
+      </div>
+      ${!noInst && info.wave && s.type !== 'signal' ? `<div class="layer-row">
+        <label class="mini">Wave shape<select data-k="wave">${WAVES.map((w) => `<option value="${w.id}"${w.id === (l.wave || info.wave) ? ' selected' : ''}>${esc(w.label)}</option>`).join('')}</select></label>
+        ${l.wave === 'picture' ? `<label class="mini">Scan line height<input type="range" min="0.02" max="0.98" step="0.01" data-k="scanY" value="${l.scanY ?? 0.6}"></label>` : '<span></span>'}
+      </div>` : ''}
       <div class="chips">${fx}</div>
       <details data-more ${this.open.has(l.id) ? 'open' : ''}><summary>More</summary>
         ${fxAmt ? `<div class="fx-amts">${fxAmt}</div>` : ''}
@@ -152,13 +166,18 @@ export class LayerUI {
     if (fxa) { l.fx[fxa].amt = v; this.mixer.applyFx(l); this.save(); return; }
     if (k === 'vol' || k === 'chance') { l[k] = v; this.commit(false); }
     if (k === 'tol') { l.source.tol = v; this.save(); }
+    if (k === 'y') { l.source.y = v; this.save(); }
+    if (k === 'scanY') { l.scanY = v; this.save(); }
   }
 
   change(e) {
     const l = this.find(e.target);
     if (!l) return;
     const k = e.target.dataset.k;
-    if (k === 'inst') { l.inst = e.target.value; this.commit(); }
+    if (k === 'inst') { l.inst = e.target.value; l.wave = undefined; this.commit(); }
+    if (k === 'wave') { l.wave = e.target.value; this.commit(); }
+    if (k === 'signal') { l.source.signal = e.target.value; this.commit(); }
+    if (k === 'apply') { l.source.apply = e.target.value; this.commit(); }
     if (k === 'every') { l.every = Number(e.target.value); this.commit(); }
     if (k === 'degree') { l.source.degree = Number(e.target.value); this.commit(); }
     if (k === 'tol') this.commit();
@@ -191,6 +210,7 @@ export class LayerUI {
     if (t === 'color') return this.mixer.inputs.presence.get(l.id)?.level || 0;
     if (t === 'motion') return this.mixer.inputs.motion;
     if (t === 'light') return this.mixer.inputs.brightness;
+    if (t === 'signal') { const sig = this.mixer.signalFor(l); return sig ? sig.wave.reduce((a, b) => a + b, 0) / sig.wave.length : 0; }
     if (t === 'zone') { const z = this.mixer.inputs.zones[l.source.zone - 1]; return z?.n ? Math.min(1, 0.15 + (z.colorful || 0) * 3) : 0; }
     return v ? Math.max(0, 1 - (now - v.flash) / 900) : 0;
   }
@@ -234,11 +254,30 @@ export class LayerUI {
     const col = swatchOf(l);
     const y = (val) => H - 3 - val * (H - 8);
     const xAt = (k) => (k / (HIST - 1)) * histW;
+    const sig = (l.source.type === 'signal' || l.wave === 'picture') ? this.mixer.signalFor(l) : null;
+    if (sig && l.source.type === 'signal') {
+      // Signal layers show the signal they read, live, across the scope.
+      g.beginPath(); g.moveTo(0, H);
+      sig.wave.forEach((val, k) => g.lineTo((k / (sig.wave.length - 1)) * histW, y(val)));
+      g.lineTo(histW, H); g.closePath();
+      g.globalAlpha = 0.5; g.fillStyle = col; g.fill(); g.globalAlpha = 1;
+      if (l.source.apply === 'eq') {
+        // and the EQ it is applying: bars up are boosts, down are cuts.
+        const bw = histW / 8;
+        this.mixer.eqGains.forEach((gdb, b) => {
+          const hh = (gdb / 15) * (H / 2 - 4);
+          g.fillStyle = this.ink; g.globalAlpha = 0.75;
+          g.fillRect(b * bw + bw * 0.3, H / 2 - Math.max(0, hh), bw * 0.4, Math.abs(hh) || 1);
+        });
+        g.globalAlpha = 1;
+      }
+    } else {
     // What it hears: a shaded area in the layer's color.
     g.beginPath(); g.moveTo(0, H);
     for (let k = 0; k < HIST; k++) g.lineTo(xAt(k), y(h.inp[(h.i + k) % HIST]));
     g.lineTo(histW, H); g.closePath();
     g.globalAlpha = 0.45; g.fillStyle = col; g.fill();
+    }
     // What it plays: a bright line on top.
     g.globalAlpha = 1; g.beginPath();
     for (let k = 0; k < HIST; k++) { const px = xAt(k), py = y(h.out[(h.i + k) % HIST]); k ? g.lineTo(px, py) : g.moveTo(px, py); }

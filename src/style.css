@@ -247,3 +247,19 @@ footer a { color: inherit; }
   .chip { padding: 2px 8px; font-size: 12px; min-height: 26px; }
   .fx-amts, .more { grid-template-columns: 1fr; }
 }
+
+/* ---------- the picture docks to the top while the mixer scrolls ---------- */
+.dock {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 20;
+  display: flex; justify-content: center; align-items: center; gap: 12px;
+  padding: 8px 16px; background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(8px); border-bottom: 1px solid var(--line);
+}
+.dock canvas { height: min(28vh, 240px); width: auto; aspect-ratio: 16 / 9; border-radius: 6px; background: #000; cursor: pointer; }
+.dock .listen { width: auto; padding: 10px 18px; }
+@media (max-width: 600px) {
+  .dock { flex-direction: column; gap: 6px; padding: 6px 8px; }
+  .dock canvas { width: 100%; height: auto; max-height: 30vh; }
+  .dock .listen { width: 100%; min-height: 40px; padding: 6px; }
+}
+.mixer { scroll-margin-top: 280px; }

@@ -22,15 +22,44 @@ export const INSTRUMENTS = [
   { id: 'xylophone', label: 'Xylophone', kind: 'struck', group: 'Real instruments', sample: 'xylophone', dur: 1.5, shift: 12 },
   { id: 'cello', label: 'Cello', kind: 'struck', group: 'Real instruments', sample: 'cello', dur: 4, shift: -12 },
   { id: 'flute', label: 'Flute', kind: 'struck', group: 'Real instruments', sample: 'flute', dur: 3, shift: 12 },
+  { id: 'keys', label: 'Synth keys', kind: 'struck', group: 'Synths', wave: 'triangle' },
+  { id: 'bass', label: 'Synth bass', kind: 'struck', group: 'Synths', wave: 'sawtooth', shift: -12, dur: 1.2 },
+  { id: 'lead', label: 'Lead', kind: 'struck', group: 'Synths', wave: 'square', dur: 0.8 },
+  { id: 'chip', label: '8-bit', kind: 'struck', group: 'Synths', wave: 'pulse', dur: 0.4, shift: 12 },
+  { id: 'glass', label: 'Glass', kind: 'struck', group: 'Synths', wave: 'sine', shift: 12 },
   { id: 'bell', label: 'Bell', kind: 'struck', group: 'Synths' },
+  { id: 'epiano', label: 'Electric piano', kind: 'struck', group: 'Synths', dur: 2 },
   { id: 'pluck', label: 'Pluck', kind: 'struck', group: 'Synths' },
-  { id: 'glass', label: 'Glass', kind: 'struck', group: 'Synths', shift: 12 },
-  { id: 'drums', label: 'Drums', kind: 'struck', group: 'Synths' },
-  { id: 'pad', label: 'Pad (held)', kind: 'sustain', group: 'Held sounds' },
-  { id: 'drone', label: 'Drone (held)', kind: 'sustain', group: 'Held sounds', shift: -12 },
-  { id: 'organ', label: 'Organ (held)', kind: 'sustain', group: 'Held sounds' },
-  { id: 'noise', label: 'Wind (held)', kind: 'sustain', group: 'Held sounds' },
+  { id: 'drums', label: 'Drums', kind: 'struck', group: 'Percussion' },
+  { id: 'metal', label: 'Metal hits', kind: 'struck', group: 'Percussion' },
+  { id: 'pad', label: 'Pad', kind: 'sustain', group: 'Held sounds', wave: 'fattriangle' },
+  { id: 'strings', label: 'Strings', kind: 'sustain', group: 'Held sounds', wave: 'fatsawtooth' },
+  { id: 'drone', label: 'Drone', kind: 'sustain', group: 'Held sounds', wave: 'sine', shift: -12 },
+  { id: 'organ', label: 'Organ', kind: 'sustain', group: 'Held sounds', wave: 'organ' },
+  { id: 'noise', label: 'Wind', kind: 'sustain', group: 'Held sounds' },
 ];
+
+// The shape of each sound wave, for the synth instruments.
+export const WAVES = [
+  { id: 'sine', label: 'Sine' },
+  { id: 'triangle', label: 'Triangle' },
+  { id: 'sawtooth', label: 'Sawtooth' },
+  { id: 'square', label: 'Square' },
+  { id: 'pulse', label: 'Pulse' },
+  { id: 'fattriangle', label: 'Thick triangle' },
+  { id: 'fatsawtooth', label: 'Thick saw' },
+  { id: 'fatsquare', label: 'Thick square' },
+  { id: 'organ', label: 'Organ' },
+  { id: 'picture', label: 'From the picture' },
+];
+
+function oscFor(wave) {
+  if (wave === 'organ') return { type: 'custom', partials: [1, 0.5, 0.33, 0.25, 0.12] };
+  if (wave === 'picture') return { type: 'custom', partials: [1, 0.3, 0.1] };
+  if (wave === 'pulse') return { type: 'pulse', width: 0.25 };
+  if (wave.startsWith('fat')) return { type: wave, count: 3, spread: 22 };
+  return { type: wave };
+}
 export const instrumentInfo = (id) => INSTRUMENTS.find((i) => i.id === id) || INSTRUMENTS[0];
 
 const toNote = (m) => Tone.Frequency(m, 'midi').toNote();
@@ -50,6 +79,7 @@ function poly(Voice, opts, out) {
   const s = new Tone.PolySynth(Voice, { maxPolyphony: 12, ...opts }).connect(out);
   return {
     play(m, vel, dur, time) { s.triggerAttackRelease(toNote(m), dur, time, vel); },
+    setPartials(p) { s.set({ oscillator: { partials: p } }); },
     releaseAll() { s.releaseAll(); },
     dispose() { s.dispose(); },
     synth: s,
@@ -67,14 +97,16 @@ function held(Voice, opts, out) {
       current = next;
     },
     play(m, vel, dur, time) { s.triggerAttackRelease(toNote(m), Math.max(dur, 2), time, vel); },
+    setPartials(p) { s.set({ oscillator: { partials: p } }); },
     releaseAll() { s.releaseAll(); current = new Set(); },
     dispose() { s.dispose(); },
   };
 }
 
-export function makeInstrument(id, out) {
+export function makeInstrument(id, out, wave) {
   const info = instrumentInfo(id);
   if (info.sample) return sampler(info.sample, out);
+  const osc = oscFor(wave && info.wave ? wave : info.wave || 'sine');
   switch (id) {
     case 'bell':
       return poly(Tone.FMSynth, {
@@ -82,8 +114,38 @@ export function makeInstrument(id, out) {
         envelope: { attack: 0.004, decay: 2.4, sustain: 0, release: 2.4 },
         modulationEnvelope: { attack: 0.004, decay: 0.9, sustain: 0, release: 0.8 },
       }, out);
+    case 'epiano':
+      return poly(Tone.FMSynth, {
+        harmonicity: 1, modulationIndex: 3.5, volume: -10,
+        envelope: { attack: 0.005, decay: 1.6, sustain: 0.15, release: 1.2 },
+        modulationEnvelope: { attack: 0.005, decay: 0.6, sustain: 0.1, release: 0.8 },
+      }, out);
     case 'glass':
-      return poly(Tone.Synth, { oscillator: { type: 'sine' }, volume: -8, envelope: { attack: 0.02, decay: 1.6, sustain: 0, release: 2 } }, out);
+      return poly(Tone.Synth, { oscillator: osc, volume: -8, envelope: { attack: 0.02, decay: 1.6, sustain: 0, release: 2 } }, out);
+    case 'keys':
+      return poly(Tone.Synth, { oscillator: osc, volume: -12, envelope: { attack: 0.01, decay: 0.8, sustain: 0.3, release: 1.2 } }, out);
+    case 'bass':
+      return poly(Tone.MonoSynth, {
+        oscillator: osc, volume: -10, filter: { Q: 2, type: 'lowpass', rolloff: -24 },
+        envelope: { attack: 0.01, decay: 0.4, sustain: 0.5, release: 0.6 },
+        filterEnvelope: { attack: 0.01, decay: 0.3, sustain: 0.3, release: 0.6, baseFrequency: 120, octaves: 3 },
+      }, out);
+    case 'lead':
+      return poly(Tone.MonoSynth, {
+        oscillator: osc, volume: -16, filter: { Q: 1, type: 'lowpass' },
+        envelope: { attack: 0.02, decay: 0.3, sustain: 0.6, release: 0.5 },
+        filterEnvelope: { attack: 0.02, decay: 0.4, sustain: 0.5, release: 0.6, baseFrequency: 400, octaves: 3 },
+      }, out);
+    case 'chip':
+      return poly(Tone.Synth, { oscillator: osc, volume: -20, envelope: { attack: 0.001, decay: 0.15, sustain: 0.2, release: 0.1 } }, out);
+    case 'metal': {
+      const m = new Tone.MetalSynth({ volume: -20, envelope: { attack: 0.001, decay: 0.5, release: 0.2 }, harmonicity: 5.1, modulationIndex: 24, resonance: 3000, octaves: 1.5 }).connect(out);
+      return {
+        play(n, vel, dur, time) { m.frequency.setValueAtTime(Tone.Frequency(n, 'midi').toFrequency() / 2, time); m.triggerAttackRelease(0.3, time, vel); },
+        releaseAll() {},
+        dispose() { m.dispose(); },
+      };
+    }
     case 'pluck': {
       const voices = [0, 1, 2, 3].map(() => new Tone.PluckSynth({ attackNoise: 1.2, dampening: 3800, resonance: 0.95 }).connect(out));
       let i = 0;
@@ -109,11 +171,17 @@ export function makeInstrument(id, out) {
       };
     }
     case 'pad':
-      return held(Tone.Synth, { oscillator: { type: 'fattriangle', count: 3, spread: 24 }, volume: -12, envelope: { attack: 2.5, decay: 1, sustain: 0.9, release: 4 } }, out);
+      return held(Tone.Synth, { oscillator: osc, volume: -12, envelope: { attack: 2.5, decay: 1, sustain: 0.9, release: 4 } }, out);
+    case 'strings':
+      return held(Tone.MonoSynth, {
+        oscillator: osc, volume: -16, filter: { type: 'lowpass', Q: 0.5 },
+        envelope: { attack: 1.2, decay: 0.5, sustain: 0.9, release: 3 },
+        filterEnvelope: { attack: 1.5, decay: 1, sustain: 0.7, release: 3, baseFrequency: 500, octaves: 2.5 },
+      }, out);
     case 'drone':
-      return held(Tone.Synth, { oscillator: { type: 'sine' }, volume: -6, envelope: { attack: 3, decay: 1, sustain: 1, release: 5 } }, out);
+      return held(Tone.Synth, { oscillator: osc, volume: -8, envelope: { attack: 3, decay: 1, sustain: 1, release: 5 } }, out);
     case 'organ':
-      return held(Tone.Synth, { oscillator: { type: 'custom', partials: [1, 0.5, 0.33, 0.25, 0.12] }, volume: -16, envelope: { attack: 0.4, decay: 0.5, sustain: 0.9, release: 1.5 } }, out);
+      return held(Tone.Synth, { oscillator: osc, volume: -16, envelope: { attack: 0.4, decay: 0.5, sustain: 0.9, release: 1.5 } }, out);
     case 'noise': {
       const gain = new Tone.Gain(0).connect(out);
       const filt = new Tone.AutoFilter({ frequency: 0.07, baseFrequency: 300, octaves: 4, filter: { type: 'bandpass', Q: 1.4 } }).connect(gain).start();

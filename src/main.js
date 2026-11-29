@@ -6,6 +6,7 @@ import { Tracker } from './vehicles.js';
 import { playStream } from './video.js';
 import { Mixer, newLayer, SCALES, NOTE_NAMES } from './mixer.js';
 import { Palette } from './palette.js';
+import { readSignals } from './signals.js';
 import { LayerUI, swatchOf } from './layers-ui.js';
 
 const $ = (id) => document.getElementById(id);
@@ -419,8 +420,10 @@ function frame(now) {
   viewCtx.drawImage(comp, 0, 0, view.width, view.height);
   drawZones(now);
   if ($('show-sight').checked) drawTracks();
+  drawScans();
   drawWires(now);
   drawRings(now);
+  if (state.docked) dockCtx.drawImage(view, 0, 0, dockView.width, dockView.height);
   ui.animate(now);
 
   requestAnimationFrame(frame);
@@ -446,7 +449,9 @@ function listen(now) {
     renderZonePanel(stats);
     const colorLayers = mixer.layers.filter((l) => l.source.type === 'color').map((l) => ({ id: l.id, rgb: l.source.rgb, tol: l.source.tol }));
     const read = palette.read(zdata, colorLayers, ZONE_MS / 1000);
-    mixer.update({ zones: stats, presence: read.presence, motion: read.motion, onset: read.onset });
+    const scanYs = mixer.layers.filter((l) => l.source.type === 'signal' || l.wave === 'picture').map(scanYOf);
+    const signals = readSignals(zdata, scanYs);
+    mixer.update({ zones: stats, presence: read.presence, motion: read.motion, onset: read.onset, signals });
     if (now - state.lastPalette > 600) { state.lastPalette = now; renderPalette(); }
   }
 
@@ -671,6 +676,37 @@ function checkWires() {
   for (const id of state.lastPos.keys()) if (!seen.has(id)) state.lastPos.delete(id);
 }
 
+const scanYOf = (l) => (l.source.type === 'signal' ? l.source.y : l.scanY ?? 0.6);
+
+// Scan lines being read are drawn across the picture, with the trace they produce.
+function drawScans() {
+  const sig = mixer.inputs.signals;
+  viewCtx.save();
+  viewCtx.font = '600 12px ui-sans-serif, system-ui, sans-serif';
+  for (const l of mixer.layers) {
+    const isScan = (l.source.type === 'signal' && l.source.signal === 'scan') || (l.wave === 'picture' && l.source.type !== 'signal');
+    if (!isScan) continue;
+    const y = Math.round(scanYOf(l) * 100) / 100;
+    const py = y * view.height;
+    viewCtx.globalAlpha = l.on ? 0.85 : 0.3;
+    viewCtx.setLineDash([8, 6]);
+    viewCtx.strokeStyle = '#7cc4ff';
+    viewCtx.lineWidth = 1.5;
+    viewCtx.beginPath(); viewCtx.moveTo(0, py); viewCtx.lineTo(view.width, py); viewCtx.stroke();
+    viewCtx.setLineDash([]);
+    const tr = sig?.scan.get(y);
+    if (tr && l.on) {
+      viewCtx.lineWidth = 2;
+      viewCtx.beginPath();
+      tr.wave.forEach((v, k) => { const x = (k / (tr.wave.length - 1)) * view.width; const yy = py - 6 - v * 50; k ? viewCtx.lineTo(x, yy) : viewCtx.moveTo(x, yy); });
+      viewCtx.stroke();
+    }
+    viewCtx.fillStyle = '#fff';
+    viewCtx.fillText(`scan · ${l.name}`, 8, py - 62);
+  }
+  viewCtx.restore();
+}
+
 function drawWires(now) {
   viewCtx.save();
   viewCtx.lineCap = 'round';
@@ -713,6 +749,19 @@ mixer.onNote = (n) => {
   state.rings.push({ x: n.x, y: n.y, vel: n.vel, label: n.note, born: performance.now(), color });
   ui.noteOn(n);
 };
+
+/* ---------- the picture stays in view while you scroll the mixer ---------- */
+
+const dockView = $('dock-view');
+const dockCtx = dockView.getContext('2d');
+new IntersectionObserver(([e]) => {
+  state.docked = !e.isIntersecting;
+  $('dock').hidden = !state.docked;
+}, { threshold: 0.15 }).observe(document.querySelector('.frame'));
+$('dock-view').addEventListener('click', () => document.querySelector('.frame').scrollIntoView({ behavior: 'smooth', block: 'center' }));
+$('dock-play').addEventListener('click', () => $('listen').click());
+const syncPlay = () => { $('dock-play').textContent = $('listen').textContent; };
+new MutationObserver(syncPlay).observe($('listen'), { childList: true });
 
 /* ---------- key, scale, tempo ---------- */
 
