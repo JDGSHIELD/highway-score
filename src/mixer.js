@@ -157,7 +157,7 @@ export class Mixer {
     }
     v.inst?.releaseAll();
     v.inst?.dispose();
-    const noInst = layer.inst === 'none' || (layer.source.type === 'signal' && layer.source.apply !== 'shape');
+    const noInst = layer.inst === 'none' || (layer.source.type === 'signal' && !['shape', 'chord'].includes(layer.source.apply));
     const shapeFromSignal = layer.source.type === 'signal' && layer.source.apply === 'shape';
     v.inst = noInst ? null : makeInstrument(layer.inst, v.gain, shapeFromSignal ? 'picture' : layer.wave);
     v.instId = instKey;
@@ -216,6 +216,26 @@ export class Mixer {
     return s.scan.get(Math.round(y * 100) / 100) || null;
   }
 
+  // The signal's strongest peaks as notes. On the color wheel each hue is a note of the scale;
+  // on other signals, where a peak sits (left to right) picks the note.
+  chordNotes(l) {
+    const sig = this.signalFor(l);
+    if (!sig) return [];
+    const info = instrumentInfo(l.inst);
+    const n = SCALES[this.scale].length;
+    const base = 48 + 12 * l.octave + (info.shift || 0);
+    const w = sig.wave;
+    if (l.source.signal === 'vector') {
+      if ((sig.strength ?? 1) < 0.04) return []; // a gray picture has no chord
+      return [...w.keys()].sort((a, b) => w[b] - w[a]).slice(0, 4).filter((k) => w[k] > 0.25)
+        .map((k) => this.degreeToMidi(Math.round((k / 12) * n) % n, base)).filter((m, i, a) => a.indexOf(m) === i);
+    }
+    const peaks = [];
+    for (let i = 1; i < w.length - 1; i++) if (w[i] >= w[i - 1] && w[i] > w[i + 1] && w[i] > 0.3) peaks.push(i);
+    return peaks.sort((a, b) => w[b] - w[a]).slice(0, 3)
+      .map((i) => this.degreeToMidi(Math.floor((i / w.length) * n * 2), base)).filter((m, i, a) => a.indexOf(m) === i);
+  }
+
   update(inputs) {
     Object.assign(this.inputs, inputs);
     if (!this.started) return;
@@ -242,6 +262,11 @@ export class Mixer {
         if (l.on && sig && l.source.apply === 'eq') eqBands.push(sig.bands.map((b) => (b - 0.5) * 2 * l.vol));
         if (l.on && sig && l.source.apply === 'volume') mixLevel *= 1 - l.vol + l.vol * Math.min(1, mean * 1.6);
         if (l.source.apply === 'shape' && v.inst?.hold) v.inst.hold(l.on ? [this.degreeToMidi(0, 48 + 12 * l.octave + (info.shift || 0))] : []);
+        if (l.source.apply === 'chord' && v.inst?.hold) {
+          const notes = l.on ? this.chordNotes(l) : [];
+          const key = notes.join();
+          if (key !== v.chordKey) { v.chordKey = key; v.inst.hold(notes); if (notes.length) { v.flash = now; this.onNote?.({ layerId: l.id, x: 160, y: 90, note: notes.map((m) => Tone.Frequency(m, 'midi').toNote()).join(' '), vel: 0.5 }); } }
+        }
       }
 
       if (l.source.type === 'color') {
@@ -305,6 +330,9 @@ export class Mixer {
         const m = this.inputs.motion;
         if (m < 0.06) continue;
         this.strike(l, clamp(0.2 + m), this.degreeToMidi(Math.floor(m * 5), 36 + 12 * l.octave), time, 160, 90);
+      } else if (l.source.type === 'signal' && l.source.apply === 'chord') {
+        const notes = this.chordNotes(l);
+        notes.forEach((m, i) => this.strike(l, 0.55 - i * 0.08, m, time + i * 0.02, 160, 90));
       } else if (l.source.type === 'signal' && l.source.apply === 'shape') {
         // Struck instruments play the signal's peak: where along the trace it is highest.
         const sig = this.signalFor(l);

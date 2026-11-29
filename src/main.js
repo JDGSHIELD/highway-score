@@ -7,6 +7,7 @@ import { playStream } from './video.js';
 import { Mixer, newLayer, SCALES, NOTE_NAMES } from './mixer.js';
 import { Palette } from './palette.js';
 import { readSignals } from './signals.js';
+import { Monitors } from './monitors.js';
 import { LayerUI, swatchOf } from './layers-ui.js';
 
 const $ = (id) => document.getElementById(id);
@@ -452,6 +453,7 @@ function listen(now) {
     const scanYs = mixer.layers.filter((l) => l.source.type === 'signal' || l.wave === 'picture').map(scanYOf);
     const signals = readSignals(zdata, scanYs);
     mixer.update({ zones: stats, presence: read.presence, motion: read.motion, onset: read.onset, signals });
+    if (!document.hidden) monitors.draw(zdata, signals);
     if (now - state.lastPalette > 600) { state.lastPalette = now; renderPalette(); }
   }
 
@@ -676,12 +678,22 @@ function checkWires() {
   for (const id of state.lastPos.keys()) if (!seen.has(id)) state.lastPos.delete(id);
 }
 
+// The monitor rack: tapping "Play this" turns that view into a signal layer.
+const monitors = new Monitors($('monitors'), (mon, y) => {
+  const layer = newLayer({ type: 'signal', signal: mon.signal, apply: mon.apply, y }, { inst: mon.inst, name: mon.title });
+  ui.add(layer);
+});
+
 const scanYOf = (l) => (l.source.type === 'signal' ? l.source.y : l.scanY ?? 0.6);
 
 // Scan lines being read are drawn across the picture, with the trace they produce.
 function drawScans() {
   const sig = mixer.inputs.signals;
   viewCtx.save();
+  // The line the oscilloscope is reading.
+  viewCtx.globalAlpha = 0.6; viewCtx.strokeStyle = '#6dff8f'; viewCtx.lineWidth = 1; viewCtx.setLineDash([2, 4]);
+  viewCtx.beginPath(); viewCtx.moveTo(0, monitors.scanY * view.height); viewCtx.lineTo(view.width, monitors.scanY * view.height); viewCtx.stroke();
+  viewCtx.setLineDash([]);
   viewCtx.font = '600 12px ui-sans-serif, system-ui, sans-serif';
   for (const l of mixer.layers) {
     const isScan = (l.source.type === 'signal' && l.source.signal === 'scan') || (l.wave === 'picture' && l.source.type !== 'signal');

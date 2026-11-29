@@ -102,7 +102,7 @@ export class LayerUI {
   card(l) {
     const info = instrumentInfo(l.inst);
     const s = l.source;
-    const noInst = s.type === 'signal' && s.apply !== 'shape';
+    const noInst = s.type === 'signal' && !['shape', 'chord'].includes(s.apply);
     const fx = noInst ? '' : FX.map((f) => `<button class="chip" data-fx="${f.id}" aria-pressed="${l.fx[f.id].on}">${f.label}</button>`).join('');
     const fxAmt = FX.filter((f) => l.fx[f.id].on).map((f) =>
       `<label class="mini">${f.label}<input type="range" min="0" max="1" step="0.01" data-fxamt="${f.id}" value="${l.fx[f.id].amt}"></label>`).join('');
@@ -177,7 +177,7 @@ export class LayerUI {
     if (k === 'inst') { l.inst = e.target.value; l.wave = undefined; this.commit(); }
     if (k === 'wave') { l.wave = e.target.value; this.commit(); }
     if (k === 'signal') { l.source.signal = e.target.value; this.commit(); }
-    if (k === 'apply') { l.source.apply = e.target.value; this.commit(); }
+    if (k === 'apply') { l.source.apply = e.target.value; if (['shape', 'chord'].includes(l.source.apply) && l.inst === 'none') l.inst = 'pad'; this.commit(); }
     if (k === 'every') { l.every = Number(e.target.value); this.commit(); }
     if (k === 'degree') { l.source.degree = Number(e.target.value); this.commit(); }
     if (k === 'tol') this.commit();

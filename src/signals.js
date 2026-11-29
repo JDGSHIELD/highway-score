@@ -86,14 +86,37 @@ export function readSignals(data, scanYs = []) {
         re += (row[i] - mean) * Math.cos(a);
         im -= (row[i] - mean) * Math.sin(a);
       }
-      spec[k - 1] += Math.hypot(re, im) * Math.sqrt(k); // tilt so fine detail isn't drowned out
+      spec[k - 1] += Math.hypot(re, im) * k ** 0.25; // a slight tilt so fine detail still shows
     }
   }
   const smax = Math.max(...spec, 1e-6);
   const detail = spec.map((v) => v / smax);
 
+  // Color wheel (vectorscope): how much of each hue there is, weighted by saturation.
+  const wheel = new Array(12).fill(0);
+  let sat = 0, cnt = 0;
+  for (let i = 0; i < W * H; i += 3) {
+    if (masked[i]) continue;
+    const o = i * 4;
+    const r = px[o] / 255, g = px[o + 1] / 255, b = px[o + 2] / 255;
+    const y = 0.299 * r + 0.587 * g + 0.114 * b;
+    const u = 0.492 * (b - y), v = 0.877 * (r - y);
+    const m = Math.hypot(u, v);
+    cnt++; sat += m;
+    if (m < 0.02) continue;
+    // Angle measured the way hue is (red at 0°), so bins line up with the color names.
+    let deg = (Math.atan2(v, u) * 180) / Math.PI;            // vectorscope angle (red ≈ 103°)
+    deg = (deg - 103 + 720) % 360;                            // rotate so red sits at 0 (yellow ≈ 64, blue ≈ 244)
+    wheel[Math.round(deg / 30) % 12] += m;
+  }
+  const wmax = Math.max(...wheel, 1e-6);
+  const vector = { wave: wheel.map((w) => w / wmax), strength: clamp((sat / Math.max(cnt, 1)) * 8) };
+  vector.bands = bands(vector.wave);
+  vector.partials = partialsOf(vector.wave);
+
   return {
     scan,
+    vector,
     levels: { wave: levels, bands: bands(levels), partials: partialsOf(levels) },
     detail: { wave: detail, bands: bands(detail), partials: partialsOf(detail) },
   };
@@ -103,9 +126,11 @@ export const SIGNALS = {
   scan: { label: 'Scan line', hint: 'Brightness along one line of the picture, like an oscilloscope.' },
   levels: { label: 'Levels', hint: 'How much of the picture is dark, mid and bright.' },
   detail: { label: 'Detail', hint: 'Coarse shapes vs fine detail, like a spectrum analyzer.' },
+  vector: { label: 'Color wheel', hint: 'Which hues are in the picture and how strong, like a vectorscope.' },
 };
 export const APPLY = {
   shape: { label: 'Wave shape', hint: 'The signal becomes the shape of this layer’s sound.' },
+  chord: { label: 'Chord', hint: 'The signal’s strongest peaks become notes, held together.' },
   eq: { label: 'EQ (whole mix)', hint: 'The signal’s 8 bands lift or cut bass to treble across every layer.' },
   volume: { label: 'Volume (whole mix)', hint: 'The signal’s overall height turns the whole mix up and down.' },
 };
