@@ -135,7 +135,7 @@ select {
 .key { display: flex; justify-content: space-between; margin: 14px 0 6px; font-size: 13px; color: var(--muted); }
 .key strong { color: var(--ink); font-weight: 600; font-size: 15px; }
 
-.panel h2 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 18px 0 8px; }
+.panel h2, .about h2 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 18px 0 8px; }
 .zone-list { display: grid; gap: 8px; }
 .zone-row { display: grid; grid-template-columns: 10px 1fr auto; gap: 10px; align-items: center; font-size: 13px; }
 .zone-row span { display: grid; }
@@ -276,3 +276,42 @@ footer a { color: inherit; }
 .mon-line input { flex: 1; accent-color: #3fae5d; }
 .mon-play { border: 1px solid var(--line); background: transparent; color: var(--ink); border-radius: 999px; padding: 5px 10px; font-size: 12px; font-weight: 600; min-height: 32px; }
 .mon-play:hover { background: var(--ink); color: var(--bg); }
+
+/* ---------- transport under the picture, info below the mixer ---------- */
+html, body { overflow-x: clip; }
+main > *, .stage, .panel, .tools, .palette-wrap, .monitors, .history { min-width: 0; }
+.transport { display: grid; grid-template-columns: minmax(140px, 200px) minmax(0, 1fr); gap: 12px; align-items: end; margin-top: 10px; }
+.transport .globals { grid-template-columns: 0.8fr 1.4fr 2fr; margin: 0; align-items: end; }
+.transport .globals .tempo { grid-column: auto; }
+.about { max-width: 1280px; margin: 0 auto; padding: 0 24px 12px; display: grid; gap: 10px; }
+.about details { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; }
+.panel .upload { margin-top: 4px; }
+.layer-name strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (max-width: 600px) {
+  header { padding: 14px 14px 0; }
+  h1 { font-size: 21px; }
+  header .sub { font-size: 13px; line-height: 1.4; }
+  main { display: flex; flex-direction: column; gap: 12px; padding: 10px 12px; }
+  /* camera choice first, as one compact row */
+  .panel { order: -1; align-self: stretch; padding: 10px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; align-items: end; }
+  .panel .camera-meta { grid-column: 1 / -1; margin: 0; font-size: 12px; }
+  .panel .upload { margin: 0; padding: 8px 10px; font-size: 13px; white-space: nowrap; }
+  .panel .add.wide { display: none; }
+  .transport { grid-template-columns: 1fr; gap: 8px; }
+  .transport .globals { grid-template-columns: 1fr 1.5fr; }
+  .transport .globals .tempo { grid-column: 1 / -1; }
+  .tools { gap: 8px; }
+  .tools .check { font-size: 13px; }
+  /* monitors: a swipeable row instead of a tall grid */
+  .monitors { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: 10px; padding-bottom: 6px; }
+  .mon { flex: 0 0 72%; scroll-snap-align: start; }
+  .mixer { padding: 4px 12px 16px; }
+  .layers-head { gap: 8px; }
+  .legend { display: none; }
+  .about { padding: 0 12px 12px; }
+  /* docked picture: small, with the button beside it */
+  .dock { flex-direction: row; gap: 8px; padding: 6px 8px; }
+  .dock canvas { width: auto; height: 22vh; max-height: 150px; }
+  .dock .listen { width: auto; flex: 1; min-height: 44px; padding: 6px 10px; }
+}

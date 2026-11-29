@@ -289,7 +289,7 @@ export class LayerUI {
       const px = histW - ((now - n.t) / (HIST * 33)) * histW;
       g.globalAlpha = 0.9; g.fillRect(px, 2, 1.5, H - 4);
       // Newest labels win; older ones are skipped when they'd overlap.
-      if (lastLabel - px > 26) { g.fillText(n.note, px + 3, 11); lastLabel = px; }
+      if (W > 220 && lastLabel - px > 26) { g.fillText(n.note, px + 3, 11); lastLabel = px; }
     }
     // The live waveform coming out of the layer.
     g.globalAlpha = 1;
