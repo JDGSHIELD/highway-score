@@ -2,7 +2,7 @@
 
 Under the picture is a TV engineer's monitor rack: four live views of the video as a signal. Each has **+ Play this**, which adds a ready-made signal layer. You can also add **A signal** from + Add layer and choose any combination.
 
-A signal layer has two choices: **Reads** (which signal) and **Used as** (what the signal does). That gives 4 × 4 = 16 combinations. Each signal is 64 values between 0 and 1.
+A signal layer has two choices: **Reads** (which signal) and **Used as** (what the signal does). That gives 4 × 4 = 16 combinations. Each signal is a list of values between 0 and 1: 64 for scan line, levels and detail, 12 for the color wheel (one per 30° of hue).
 
 ## Reads
 
@@ -13,7 +13,7 @@ A signal layer has two choices: **Reads** (which signal) and **Used as** (what t
 | **Detail** | Spectrum waterfall | coarse → fine | How much big-shape vs fine-texture detail there is. Fog is coarse; rain, snow and busy traffic add fine detail. |
 | **Color wheel** | Vectorscope | red, yellow, green, cyan, blue, magenta | How much of each hue there is, weighted by how saturated it is. |
 
-The monitors themselves draw richer pictures than the layer scope (the oscilloscope shows sync and color burst; the waveform monitor shows every column), but the layer reads the 64-value summary above. The oscilloscope's **Line** slider only moves the monitor's line; a scan-line layer has its own **Scan line height**.
+The monitors themselves draw richer pictures than the layer scope (the oscilloscope shows sync and color burst; the waveform monitor shows every column), but the layer reads only the one-dimensional summary above: see "Monitor vs what the layer hears" below. The oscilloscope's **Line** slider only moves the monitor's line; a scan-line layer has its own **Scan line height**.
 
 ## Used as
 
@@ -28,3 +28,13 @@ EQ and Volume layers make no sound of their own, so they have no instrument or e
 
 ### Picture-shaped waves on other layers
 Any synth layer can pick **Wave shape → From the picture**. It then takes its tone color from a scan line (its own height slider) while still listening to its own source.
+
+## Monitor vs what the layer hears
+Only one of the four signals is a scan line. The monitors draw rich, often 2-D pictures; a layer needs a single list of numbers, so each signal flattens its monitor down to one row.
+
+| Signal | The monitor draws | The layer hears | What gets thrown away |
+|---|---|---|---|
+| Scan line | One picture row as an analog TV line: sync pulse, color burst, brightness with chroma fuzz (a 2-D line chart) | Brightness at 64 points along one row (3 rows averaged), at the layer's own height | Everything above and below the line; color |
+| Levels | Every column's brightnesses stacked up, so bright things rise to the top (the dot-matrix look) | A histogram: how many pixels sit at each of 64 brightness steps | *Where* things are left to right |
+| Detail | A waterfall: a new detail spectrum row each reading, scrolling down over time | Only the newest row: 64 frequencies, averaged over 12 picture rows | The history (the scroll) |
+| Color wheel | Every pixel as a dot: angle = hue, distance from center = saturation (a radar chart) | 12 hue slices, each summing the saturation of the pixels in it | How each pixel's saturation is spread; brightness |
