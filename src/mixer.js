@@ -281,7 +281,7 @@ export class Mixer {
 
       if (l.source.type === 'signal') {
         const sig = this.signalFor(l);
-        const mean = sig ? sig.wave.reduce((a, b) => a + b, 0) / sig.wave.length : 0;
+        const mean = !sig ? 0 : sig.level ?? sig.wave.reduce((a, b) => a + b, 0) / sig.wave.length;
         v.level = mean;
         if (l.on && sig && l.source.apply === 'eq') eqBands.push(sig.bands.map((b) => (b - 0.5) * 2 * l.vol));
         if (l.on && sig && l.source.apply === 'volume') mixLevel *= 1 - l.vol + l.vol * Math.min(1, mean * 1.6);

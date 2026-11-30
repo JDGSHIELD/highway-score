@@ -15,6 +15,9 @@ A review of the layer system from two seats: the developer maintaining it and th
 | ✅ | **Vehicles and tripwires were out of time** with everything on the beat. | *Lock to the beat* quantizes them to the next 16th. |
 | ✅ | **Signals were opaque.** "Levels → EQ (whole mix)" told you nothing, and their scope used a different x-axis from every other layer without saying so. | "What is this?" on every signal card; axis labels on the scope; playing notes shown. Wiki page explains the 4 × 4 combinations. |
 | ✅ | **Nothing could be kept or shared** beyond one browser's current state. | Named mixes, per-layer sounds, share links, files, examples, with sanitizing of untrusted input. |
+| ✅ | **Detail → Wave shape was wrong**: a spectrum was analyzed again as if it were a waveform, so the tone had nothing to do with the picture. | Detail's values are used as the harmonics directly. |
+| ✅ | **Three scan lines** (oscilloscope, signal layer, picture-wave synth) moved independently. | The oscilloscope follows and drives the last-touched layer's line. |
+| ✅ | **16 Reads × Used as combinations with no guidance.** | ★ best fit first, the rest under Experimental. Levels → Volume follows average brightness. |
 | ✅ | Flashes and note labels fired when a note was *scheduled*, ~0.1 s before it sounded. | Shown when it sounds. |
 
 ## Musician's view: next, ranked

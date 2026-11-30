@@ -10,6 +10,21 @@ const N = 64;
 const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
 
 // Harmonic strengths of one cycle of a waveform: lets any trace become a sound.
+// A spectrum (coarse → fine) as 16 harmonics: the 64 values in groups of 4, loudest = 1.
+// The fundamental is kept at least half strength so the note stays audible.
+export function harmonicsOf(spec, count = 16) {
+  const per = spec.length / count;
+  const p = Array.from({ length: count }, (_, k) => {
+    let s = 0;
+    for (let i = Math.floor(k * per); i < Math.floor((k + 1) * per); i++) s += spec[i];
+    return s / per;
+  });
+  const top = Math.max(...p, 1e-6);
+  const out = p.map((v) => v / top);
+  out[0] = Math.max(out[0], 0.5);
+  return out;
+}
+
 export function partialsOf(wave, count = 16) {
   const mean = wave.reduce((s, v) => s + v, 0) / wave.length;
   const out = [];
@@ -62,10 +77,12 @@ export function readSignals(data, scanYs = []) {
 
   // Levels: a brightness histogram, dark (left) to light (right).
   const hist = new Array(N).fill(0);
-  let n = 0;
+  let n = 0, lsum = 0;
   for (let i = 0; i < W * H; i += 3) {
     if (masked[i]) continue;
-    hist[Math.min(N - 1, Math.floor(lum(px, i * 4) * N))]++;
+    const L = lum(px, i * 4);
+    hist[Math.min(N - 1, Math.floor(L * N))]++;
+    lsum += L;
     n++;
   }
   const hmax = Math.max(...hist, 1);
@@ -117,8 +134,10 @@ export function readSignals(data, scanYs = []) {
   return {
     scan,
     vector,
-    levels: { wave: levels, bands: bands(levels), partials: partialsOf(levels) },
-    detail: { wave: detail, bands: bands(detail), partials: partialsOf(detail) },
+    // Levels' "level" is the picture's average brightness, which is what Volume should follow.
+    levels: { wave: levels, bands: bands(levels), partials: partialsOf(levels), level: n ? lsum / n : 0 },
+    // Detail is already a spectrum, so it is used as the harmonics directly, not analyzed again.
+    detail: { wave: detail, bands: bands(detail), partials: harmonicsOf(detail) },
   };
 }
 
@@ -128,9 +147,12 @@ export const SIGNALS = {
   detail: { label: 'Detail', hint: 'Coarse shapes vs fine detail, like a spectrum analyzer.' },
   vector: { label: 'Color wheel', hint: 'Which hues are in the picture and how strong, like a vectorscope.' },
 };
+// The use each signal is best suited to. Others still work and are listed as experimental.
+export const BEST = { scan: ['shape'], levels: ['eq'], detail: ['shape', 'eq'], vector: ['chord'] };
+
 export const APPLY = {
   shape: { label: 'Wave shape', hint: 'The signal becomes the shape of this layer’s sound.' },
   chord: { label: 'Chord', hint: 'The signal’s strongest peaks become notes, held together.' },
   eq: { label: 'EQ (whole mix)', hint: 'The signal’s 8 bands lift or cut bass to treble across every layer.' },
-  volume: { label: 'Volume (whole mix)', hint: 'The signal’s overall height turns the whole mix up and down.' },
+  volume: { label: 'Volume (whole mix)', hint: 'The signal’s overall height turns the whole mix up and down (for Levels: the picture’s average brightness).' },
 };

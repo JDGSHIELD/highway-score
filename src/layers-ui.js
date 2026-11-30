@@ -1,6 +1,6 @@
 // The layer list: each card is one sound you can switch on and off and shape.
 import { INSTRUMENTS, WAVES, instrumentInfo } from './instruments.js';
-import { SIGNALS, APPLY } from './signals.js';
+import { SIGNALS, APPLY, BEST } from './signals.js';
 import { SOURCES, FX, SCALES, NOTE_NAMES, RHYTHMIC, STEP_COUNTS, defaultPattern, newLayer } from './mixer.js';
 import { ZONES } from './zones.js';
 import { sounds, soundOf, applySound } from './presets.js';
@@ -12,6 +12,13 @@ const AXES = {
   detail: ['coarse shapes', 'fine detail'],
   vector: null, // labelled with hues instead
 };
+// Best uses first, the rest under Experimental.
+function applyOptions(s) {
+  const best = BEST[s.signal] || [];
+  const opt = (k) => `<option value="${k}"${k === s.apply ? ' selected' : ''}>${best.includes(k) ? '★ ' : ''}${esc(APPLY[k].label)}</option>`;
+  const keys = Object.keys(APPLY);
+  return `<optgroup label="Best fit">${best.map(opt).join('')}</optgroup><optgroup label="Experimental">${keys.filter((k) => !best.includes(k)).map(opt).join('')}</optgroup>`;
+}
 const HUES = [['R', 0], ['Y', 2], ['G', 4], ['C', 6], ['B', 8], ['M', 10]];
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -42,8 +49,8 @@ function describe(l, mixer) {
 }
 
 export class LayerUI {
-  constructor({ root, picker, mixer, save, onPick, onWire }) {
-    Object.assign(this, { root, picker, mixer, save, onPick, onWire });
+  constructor({ root, picker, mixer, save, onPick, onWire, onScan }) {
+    Object.assign(this, { root, picker, mixer, save, onPick, onWire, onScan });
     this.open = new Set();
     this.hist = new Map();
     this.notes = new Map();
@@ -146,7 +153,7 @@ export class LayerUI {
       <canvas class="scope" data-scope="${l.id}" aria-hidden="true"></canvas>
       ${s.type === 'signal' ? `<div class="layer-row">
         <label class="mini">Reads<select data-k="signal">${Object.entries(SIGNALS).map(([k, v]) => `<option value="${k}"${k === s.signal ? ' selected' : ''}>${esc(v.label)}</option>`).join('')}</select></label>
-        <label class="mini">Used as<select data-k="apply">${Object.entries(APPLY).map(([k, v]) => `<option value="${k}"${k === s.apply ? ' selected' : ''}>${esc(v.label)}</option>`).join('')}</select></label>
+        <label class="mini">Used as<select data-k="apply">${applyOptions(s)}</select></label>
       </div>
       ${sigHint}
       ${s.signal === 'scan' ? `<label class="mini">Scan line height<input type="range" min="0.02" max="0.98" step="0.01" data-k="y" value="${s.y}"></label>` : ''}` : ''}
@@ -206,8 +213,8 @@ export class LayerUI {
     if (fxa) { l.fx[fxa].amt = v; this.mixer.applyFx(l); this.save(); return; }
     if (k === 'vol' || k === 'chance') { l[k] = v; this.commit(false); }
     if (k === 'tol') { l.source.tol = v; this.save(); }
-    if (k === 'y') { l.source.y = v; this.save(); }
-    if (k === 'scanY') { l.scanY = v; this.save(); }
+    if (k === 'y') { l.source.y = v; this.save(); this.onScan?.(l, v); }
+    if (k === 'scanY') { l.scanY = v; this.save(); this.onScan?.(l, v); }
   }
 
   change(e) {

@@ -9,7 +9,7 @@ export const MONITORS = [
   { id: 'scope', title: 'Oscilloscope', sub: 'one scan line as a video signal', signal: 'scan', apply: 'shape', inst: 'drone' },
   { id: 'wfm', title: 'Waveform monitor', sub: 'brightness across the frame', signal: 'levels', apply: 'eq', inst: 'none' },
   { id: 'vec', title: 'Vectorscope', sub: 'color as angle and strength', signal: 'vector', apply: 'chord', inst: 'pad' },
-  { id: 'fall', title: 'Spectrum waterfall', sub: 'coarse to fine detail, over time', signal: 'detail', apply: 'chord', inst: 'glass' },
+  { id: 'fall', title: 'Spectrum waterfall', sub: 'coarse to fine detail, over time', signal: 'detail', apply: 'shape', inst: 'pad' },
 ];
 
 function glow(hist, w, h, rgb, gamma = 0.45) {
@@ -26,7 +26,14 @@ function glow(hist, w, h, rgb, gamma = 0.45) {
 }
 
 export class Monitors {
-  constructor(root, onPlay) {
+  // Follow a layer's scan line (it moved, or it is the one you last touched).
+  setScanY(y) {
+    this.scanY = y;
+    if (this.lineInput) this.lineInput.value = String(y);
+  }
+
+  // onLine(y): the oscilloscope's Line slider moved (it drives the linked layer's scan line).
+  constructor(root, onPlay, onLine) {
     this.scanY = 0.6;
     root.innerHTML = MONITORS.map((m) => `<figure class="mon">
       <figcaption><b>${m.title}</b><span>${m.sub}</span></figcaption>
@@ -36,7 +43,8 @@ export class Monitors {
     </figure>`).join('');
     this.ctx = Object.fromEntries(MONITORS.map((m) => [m.id, root.querySelector(`[data-mon="${m.id}"]`).getContext('2d')]));
     this.fall = new ImageData(MW, MH);
-    root.querySelector('[data-scan-y]').addEventListener('input', (e) => { this.scanY = Number(e.target.value); });
+    this.lineInput = root.querySelector('[data-scan-y]');
+    this.lineInput.addEventListener('input', (e) => { this.scanY = Number(e.target.value); onLine?.(this.scanY); });
     root.addEventListener('click', (e) => {
       const b = e.target.closest('[data-play]');
       if (b) onPlay(MONITORS.find((m) => m.id === b.dataset.play), this.scanY);

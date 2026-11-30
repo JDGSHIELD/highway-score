@@ -600,6 +600,7 @@ const ui = new LayerUI({
   root: $('layers'), picker: $('picker'), mixer, save: saveLayers,
   onPick: () => setTool('pick'),
   onWire: () => setTool('wire'),
+  onScan: (l, y) => { linkedScan = l.id; monitors.setScanY(y); },
 });
 $('add-layer').addEventListener('click', () => { $('presets').hidden = true; $('picker').hidden = !$('picker').hidden; });
 
@@ -739,18 +740,43 @@ function checkWires() {
 const monitors = new Monitors($('monitors'), (mon, y) => {
   const layer = newLayer({ type: 'signal', signal: mon.signal, apply: mon.apply, y }, { inst: mon.inst, name: mon.title });
   ui.add(layer);
+  if (mon.signal === 'scan') linkedScan = layer.id;
+}, (y) => {
+  // Moving the oscilloscope's Line moves the linked layer's scan line, and its card slider.
+  const l = linkedLayer();
+  if (!l) return;
+  if (l.source.type === 'signal') l.source.y = y; else l.scanY = y;
+  const input = document.querySelector(`.layer[data-id="${l.id}"] [data-k="${l.source.type === 'signal' ? 'y' : 'scanY'}"]`);
+  if (input) input.value = String(y);
+  saveLayers();
 });
 
+// One scan line, not two: the oscilloscope shows (and its Line slider moves) the scan line
+// of the layer you last touched, or the first layer that reads one.
+let linkedScan = null;
+const readsScan = (l) => (l.source.type === 'signal' && l.source.signal === 'scan') || (l.wave === 'picture' && l.source.type !== 'signal');
+function linkedLayer() {
+  let l = mixer.layers.find((x) => x.id === linkedScan && readsScan(x));
+  if (!l) { l = mixer.layers.find(readsScan); linkedScan = l?.id ?? null; }
+  return l || null;
+}
+function followScan() {
+  const l = linkedLayer();
+  if (l && Math.abs(scanYOf(l) - monitors.scanY) > 0.001) monitors.setScanY(scanYOf(l));
+}
 const scanYOf = (l) => (l.source.type === 'signal' ? l.source.y : l.scanY ?? 0.6);
 
 // Scan lines being read are drawn across the picture, with the trace they produce.
 function drawScans() {
   const sig = mixer.inputs.signals;
   viewCtx.save();
-  // The line the oscilloscope is reading.
-  viewCtx.globalAlpha = 0.6; viewCtx.strokeStyle = '#6dff8f'; viewCtx.lineWidth = 1; viewCtx.setLineDash([2, 4]);
-  viewCtx.beginPath(); viewCtx.moveTo(0, monitors.scanY * view.height); viewCtx.lineTo(view.width, monitors.scanY * view.height); viewCtx.stroke();
-  viewCtx.setLineDash([]);
+  // The line the oscilloscope is reading, when no layer owns it.
+  followScan();
+  if (!linkedLayer()) {
+    viewCtx.globalAlpha = 0.6; viewCtx.strokeStyle = '#6dff8f'; viewCtx.lineWidth = 1; viewCtx.setLineDash([2, 4]);
+    viewCtx.beginPath(); viewCtx.moveTo(0, monitors.scanY * view.height); viewCtx.lineTo(view.width, monitors.scanY * view.height); viewCtx.stroke();
+    viewCtx.setLineDash([]);
+  }
   viewCtx.font = '600 12px ui-sans-serif, system-ui, sans-serif';
   for (const l of mixer.layers) {
     const isScan = (l.source.type === 'signal' && l.source.signal === 'scan') || (l.wave === 'picture' && l.source.type !== 'signal');
