@@ -1,8 +1,18 @@
 // The layer list: each card is one sound you can switch on and off and shape.
 import { INSTRUMENTS, WAVES, instrumentInfo } from './instruments.js';
 import { SIGNALS, APPLY } from './signals.js';
-import { SOURCES, FX, SCALES, NOTE_NAMES, newLayer } from './mixer.js';
+import { SOURCES, FX, SCALES, NOTE_NAMES, RHYTHMIC, STEP_COUNTS, defaultPattern, newLayer } from './mixer.js';
 import { ZONES } from './zones.js';
+import { sounds, soundOf, applySound } from './presets.js';
+
+// What the left-to-right axis of a signal means, for the card's scope.
+const AXES = {
+  scan: ['left of picture', 'right'],
+  levels: ['dark', 'light'],
+  detail: ['coarse shapes', 'fine detail'],
+  vector: null, // labelled with hues instead
+};
+const HUES = [['R', 0], ['Y', 2], ['G', 4], ['C', 6], ['B', 8], ['M', 10]];
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pct = (v) => `${Math.round(v * 100)}%`;
@@ -110,9 +120,23 @@ export class LayerUI {
       ? `<label class="mini">Note<select data-k="degree">${Array.from({ length: SCALES[this.mixer.scale].length * 2 }, (_, d) =>
         `<option value="${d}"${d === (s.degree ?? 0) ? ' selected' : ''}>${esc(noteFor(this.mixer, d, l.octave))}</option>`).join('')}</select></label>` : '';
     const tol = s.type === 'color' ? `<label class="mini">How close a match<input type="range" min="0.04" max="0.4" step="0.01" data-k="tol" value="${s.tol}"></label>` : '';
-    const every = info.kind === 'struck' && ['color', 'motion', 'light'].includes(s.type)
-      ? `<label class="mini">Play every<select data-k="every">${[1, 2, 4, 8].map((n) => `<option value="${n}"${n === l.every ? ' selected' : ''}>${n === 1 ? 'beat' : `${n} beats`}</option>`).join('')}</select></label>` : '';
-    return `<article class="layer${l.on ? '' : ' off'}" data-id="${l.id}" style="--sw:${swatchOf(l)}">
+    const rhythmic = !noInst && info.kind === 'struck' && RHYTHMIC.includes(s.type);
+    const pattern = rhythmic && l.rhythm === 'pattern';
+    const every = `<label class="mini">Play every<select data-k="every">${[1, 2, 4, 8].map((n) => `<option value="${n}"${n === l.every ? ' selected' : ''}>${n === 1 ? 'beat' : `${n} beats`}</option>`).join('')}</select></label>`;
+    const rhythmRow = rhythmic ? `<div class="layer-row">
+        <label class="mini">Rhythm<select data-k="rhythm"><option value="beat"${pattern ? '' : ' selected'}>On the beat</option><option value="pattern"${pattern ? ' selected' : ''}>Step pattern</option></select></label>
+        ${pattern ? `<label class="mini">Steps (16ths)<select data-k="steps">${STEP_COUNTS.map((n) => `<option value="${n}"${n === l.steps ? ' selected' : ''}>${n}</option>`).join('')}</select></label>` : every}
+      </div>
+      ${pattern ? `<div class="steps" style="--n:${Math.min(8, l.steps)}" data-steps="${l.id}">${l.pattern.map((on, i) => `<button class="step${i % 4 === 0 ? ' down' : ''}" data-step="${i}" aria-pressed="${!!on}" aria-label="Step ${i + 1}"></button>`).join('')}</div>` : ''}` : '';
+    const lock = ['vehicles', 'wire'].includes(s.type) && !noInst
+      ? `<label class="mini check-mini"><span><input type="checkbox" data-k="lock"${l.lock ? ' checked' : ''}> Lock to the beat</span></label>` : '';
+    const saved = sounds.list();
+    const soundIo = noInst || s.type === 'score' ? '' : `<div class="sound-io">
+        <button class="ghost" data-act="save-sound">Save this sound</button>
+        ${saved.length ? `<select data-k="load-sound" aria-label="Load a saved sound"><option value="">Load a sound…</option>${saved.map((x, i) => `<option value="${i}">${esc(x.name)}</option>`).join('')}</select>` : ''}
+      </div>`;
+    const sigHint = s.type === 'signal' ? `<details class="hint"><summary>What is this?</summary><p><b>Reads:</b> ${esc(SIGNALS[s.signal].hint)}</p><p><b>Used as:</b> ${esc(APPLY[s.apply].hint)}</p><p><i>The scope shows the signal’s shape right now (left to right is along the signal, not time).</i></p></details>` : '';
+    return `<article class="layer${l.on ? '' : ' off'}${pattern ? ' wide' : ''}" data-id="${l.id}" style="--sw:${swatchOf(l)}">
       <div class="layer-top">
         <button class="power" data-act="power" aria-pressed="${l.on}" aria-label="${l.on ? 'Turn off' : 'Turn on'} ${esc(l.name)}"></button>
         <span class="badge" style="background:${swatchOf(l)}"><i class="flash" data-flash="${l.id}"></i></span>
@@ -124,6 +148,7 @@ export class LayerUI {
         <label class="mini">Reads<select data-k="signal">${Object.entries(SIGNALS).map(([k, v]) => `<option value="${k}"${k === s.signal ? ' selected' : ''}>${esc(v.label)}</option>`).join('')}</select></label>
         <label class="mini">Used as<select data-k="apply">${Object.entries(APPLY).map(([k, v]) => `<option value="${k}"${k === s.apply ? ' selected' : ''}>${esc(v.label)}</option>`).join('')}</select></label>
       </div>
+      ${sigHint}
       ${s.signal === 'scan' ? `<label class="mini">Scan line height<input type="range" min="0.02" max="0.98" step="0.01" data-k="y" value="${s.y}"></label>` : ''}` : ''}
       <div class="layer-row">
         ${noInst ? `<span class="mini">${s.apply === 'eq' ? 'Amount of EQ' : 'Amount'}</span>` : `<select data-k="inst" aria-label="Instrument">${instOptions(l.inst, s.type === 'score')}</select>`}
@@ -133,14 +158,16 @@ export class LayerUI {
         <label class="mini">Wave shape<select data-k="wave">${WAVES.map((w) => `<option value="${w.id}"${w.id === (l.wave || info.wave) ? ' selected' : ''}>${esc(w.label)}</option>`).join('')}</select></label>
         ${l.wave === 'picture' ? `<label class="mini">Scan line height<input type="range" min="0.02" max="0.98" step="0.01" data-k="scanY" value="${l.scanY ?? 0.6}"></label>` : '<span></span>'}
       </div>` : ''}
+      ${rhythmRow}
       <div class="chips">${fx}</div>
       <details data-more ${this.open.has(l.id) ? 'open' : ''}><summary>More</summary>
         ${fxAmt ? `<div class="fx-amts">${fxAmt}</div>` : ''}
         <div class="more">
           <label class="mini">Chance it plays<input type="range" min="0" max="1" step="0.01" data-k="chance" value="${l.chance}"></label>
           <div class="mini">Octave <span class="stepper"><button data-act="oct-" aria-label="Lower octave">−</button><b>${l.octave > 0 ? '+' : ''}${l.octave}</b><button data-act="oct+" aria-label="Higher octave">+</button></span></div>
-          ${every}${tol}${degreeSel}
+          ${tol}${degreeSel}${lock}
         </div>
+        ${soundIo}
       </details>
     </article>`;
   }
@@ -155,6 +182,19 @@ export class LayerUI {
     if (act === 'remove') { this.mixer.layers = this.layers.filter((x) => x !== l); return this.commit(); }
     if (act === 'oct-' || act === 'oct+') { l.octave = Math.max(-2, Math.min(2, l.octave + (act === 'oct+' ? 1 : -1))); return this.commit(); }
     if (fx) { l.fx[fx].on = !l.fx[fx].on; return this.commit(); }
+    const step = e.target.closest('[data-step]');
+    if (step) {
+      const i = Number(step.dataset.step);
+      l.pattern[i] = l.pattern[i] ? 0 : 1;
+      step.setAttribute('aria-pressed', String(!!l.pattern[i]));
+      return this.save();
+    }
+    if (act === 'save-sound') {
+      const name = prompt('Name this sound', `${l.name} · ${instrumentInfo(l.inst).label}`);
+      if (!name) return;
+      if (!sounds.save(soundOf(l, name))) alert('This browser would not save it (storage is full or blocked).');
+      return this.render();
+    }
   }
 
   input(e) {
@@ -174,7 +214,33 @@ export class LayerUI {
     const l = this.find(e.target);
     if (!l) return;
     const k = e.target.dataset.k;
-    if (k === 'inst') { l.inst = e.target.value; l.wave = undefined; this.commit(); }
+    if (k === 'inst') {
+      l.inst = e.target.value; l.wave = undefined;
+      // A single drum voice is most useful with a pattern, so it starts with one.
+      const info = instrumentInfo(l.inst);
+      if (info.drum && l.inst !== 'drums' && RHYTHMIC.includes(l.source.type) && l.rhythm !== 'pattern' && !l.pattern) {
+        l.rhythm = 'pattern'; l.pattern = defaultPattern(l.inst, l.steps);
+      }
+      this.commit();
+    }
+    if (k === 'rhythm') {
+      l.rhythm = e.target.value;
+      if (l.rhythm === 'pattern' && (!Array.isArray(l.pattern) || l.pattern.length !== l.steps)) l.pattern = defaultPattern(l.inst, l.steps);
+      this.commit();
+    }
+    if (k === 'steps') {
+      const n = Number(e.target.value);
+      const old = l.pattern || [];
+      l.pattern = Array.from({ length: n }, (_, i) => old[i] || 0);
+      if (!l.pattern.some(Boolean)) l.pattern = defaultPattern(l.inst, n);
+      l.steps = n;
+      this.commit();
+    }
+    if (k === 'lock') { l.lock = e.target.checked; this.save(); }
+    if (k === 'load-sound' && e.target.value !== '') {
+      const snd = sounds.list()[Number(e.target.value)];
+      if (snd) { applySound(l, snd); this.commit(); }
+    }
     if (k === 'wave') { l.wave = e.target.value; this.commit(); }
     if (k === 'signal') { l.source.signal = e.target.value; this.commit(); }
     if (k === 'apply') { l.source.apply = e.target.value; if (['shape', 'chord'].includes(l.source.apply) && l.inst === 'none') l.inst = 'pad'; this.commit(); }
@@ -194,9 +260,10 @@ export class LayerUI {
 
   starter() {
     const light = newLayer({ type: 'light' }, { vol: 0.5 });
-    const cars = newLayer({ type: 'vehicles' }, { inst: 'piano' });
-    const motion = newLayer({ type: 'motion' }, { inst: 'drums', vol: 0.45, every: 2 });
-    this.mixer.layers = [cars, motion, light];
+    const cars = newLayer({ type: 'vehicles' }, { inst: 'piano', lock: true });
+    const kick = newLayer({ type: 'motion' }, { name: 'Kick', inst: 'kick', vol: 0.6, rhythm: 'pattern', steps: 8, pattern: defaultPattern('kick', 8) });
+    const hat = newLayer({ type: 'motion' }, { name: 'Hats', inst: 'hat', vol: 0.4, rhythm: 'pattern', steps: 8, pattern: defaultPattern('hat', 8) });
+    this.mixer.layers = [cars, kick, hat, light];
     this.commit();
   }
 
@@ -237,6 +304,15 @@ export class LayerUI {
       card?.classList.toggle('sounding', out > 0.03);
       const c = this.root.querySelector(`[data-scope="${l.id}"]`);
       if (c) this.drawScope(c, l, v, h, HIST, now);
+      const ph = this.mixer.playheads.get(l.id);
+      if (ph && l.rhythm === 'pattern' && ph.at <= now) {
+        const grid = this.root.querySelector(`[data-steps="${l.id}"]`);
+        if (grid && grid.dataset.now !== String(ph.i)) {
+          grid.querySelector('.now')?.classList.remove('now');
+          grid.children[ph.i]?.classList.add('now');
+          grid.dataset.now = String(ph.i);
+        }
+      }
       const notes = this.notes.get(l.id);
       if (notes) while (notes.length && now - notes[0].t > HIST * 33) notes.shift();
     }
@@ -256,13 +332,18 @@ export class LayerUI {
     const xAt = (k) => (k / (HIST - 1)) * histW;
     const sig = (l.source.type === 'signal' || l.wave === 'picture') ? this.mixer.signalFor(l) : null;
     if (sig && l.source.type === 'signal') {
-      // Signal layers show the signal they read, live, across the scope.
+      // Signal layers show the signal itself, right now: left to right is along the signal, not time.
       g.beginPath(); g.moveTo(0, H);
       sig.wave.forEach((val, k) => g.lineTo((k / (sig.wave.length - 1)) * histW, y(val)));
       g.lineTo(histW, H); g.closePath();
       g.globalAlpha = 0.5; g.fillStyle = col; g.fill(); g.globalAlpha = 1;
+      g.font = '600 9px ui-sans-serif, system-ui, sans-serif'; g.fillStyle = this.ink; g.globalAlpha = 0.7;
+      const ax = AXES[l.source.signal];
+      if (ax) { g.textAlign = 'left'; g.fillText(`← ${ax[0]}`, 3, H - 3); g.textAlign = 'right'; g.fillText(`${ax[1]} →`, histW - 3, H - 3); g.textAlign = 'left'; }
+      else for (const [name, bin] of HUES) g.fillText(name, (bin / 11) * (histW - 8) + 1, H - 3);
+      g.globalAlpha = 1;
       if (l.source.apply === 'eq') {
-        // and the EQ it is applying: bars up are boosts, down are cuts.
+        // and the EQ it is applying: bars up are boosts, down are cuts, bass on the left.
         const bw = histW / 8;
         this.mixer.eqGains.forEach((gdb, b) => {
           const hh = (gdb / 15) * (H / 2 - 4);
@@ -271,13 +352,15 @@ export class LayerUI {
         });
         g.globalAlpha = 1;
       }
+      // What it is playing now, as note names.
+      const last = (this.notes.get(l.id) || []).at(-1);
+      if (last && ['chord', 'shape'].includes(l.source.apply)) { g.fillStyle = this.ink; g.font = '600 10px ui-sans-serif, system-ui, sans-serif'; g.fillText(last.note, 3, 11); }
     } else {
-    // What it hears: a shaded area in the layer's color.
+    // What it hears: a shaded area in the layer's color, over the last ~6 s.
     g.beginPath(); g.moveTo(0, H);
     for (let k = 0; k < HIST; k++) g.lineTo(xAt(k), y(h.inp[(h.i + k) % HIST]));
     g.lineTo(histW, H); g.closePath();
     g.globalAlpha = 0.45; g.fillStyle = col; g.fill();
-    }
     // What it plays: a bright line on top.
     g.globalAlpha = 1; g.beginPath();
     for (let k = 0; k < HIST; k++) { const px = xAt(k), py = y(h.out[(h.i + k) % HIST]); k ? g.lineTo(px, py) : g.moveTo(px, py); }
@@ -287,9 +370,11 @@ export class LayerUI {
     let lastLabel = Infinity;
     for (const n of [...(this.notes.get(l.id) || [])].reverse()) {
       const px = histW - ((now - n.t) / (HIST * 33)) * histW;
+      if (px < 0 || px > histW) continue;
       g.globalAlpha = 0.9; g.fillRect(px, 2, 1.5, H - 4);
       // Newest labels win; older ones are skipped when they'd overlap.
       if (W > 220 && lastLabel - px > 26) { g.fillText(n.note, px + 3, 11); lastLabel = px; }
+    }
     }
     // The live waveform coming out of the layer.
     g.globalAlpha = 1;

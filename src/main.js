@@ -9,6 +9,8 @@ import { Palette } from './palette.js';
 import { readSignals } from './signals.js';
 import { Monitors } from './monitors.js';
 import { LayerUI, swatchOf } from './layers-ui.js';
+import { cleanLayers, decodeMix } from './presets.js';
+import { PresetsUI } from './presets-ui.js';
 
 const $ = (id) => document.getElementById(id);
 const view = $('view');
@@ -586,7 +588,8 @@ function renderMeters(raw) {
 
 const LAYERS_KEY = 'hs:layers';
 function loadLayers() {
-  try { const saved = JSON.parse(localStorage.getItem(LAYERS_KEY)); if (Array.isArray(saved)) return saved; } catch { /* fine */ }
+  // Saved layers go through the same cleaning as shared ones, which also fills in newer fields.
+  try { const saved = JSON.parse(localStorage.getItem(LAYERS_KEY)); if (Array.isArray(saved)) return cleanLayers(saved); } catch { /* fine */ }
   return [];
 }
 function saveLayers() {
@@ -598,7 +601,61 @@ const ui = new LayerUI({
   onPick: () => setTool('pick'),
   onWire: () => setTool('wire'),
 });
-$('add-layer').addEventListener('click', () => { $('picker').hidden = !$('picker').hidden; });
+$('add-layer').addEventListener('click', () => { $('presets').hidden = true; $('picker').hidden = !$('picker').hidden; });
+
+/* ---------- saving and sharing ---------- */
+
+let toastTimer = 0;
+function notify(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 3500);
+}
+function applyMix(mix) {
+  mixer.layers = mix.layers.map((l) => structuredClone(l));
+  setGlobals(mix.globals);
+  ui.commit();
+  presetsUI.render();
+  const cam = mix.camera && state.cameras.find((c) => c.id === mix.camera);
+  if (cam && cam.id !== state.cam?.id) { $('camera').value = cam.id; selectCamera(cam); }
+  notify(`Loaded “${mix.name}”${mix.camera && !cam ? ' (its camera is not in the list, so it plays on this one)' : ''}.${mixer.playing ? '' : ' Press Play.'}`);
+}
+const presetsUI = new PresetsUI({
+  root: $('presets'),
+  current: () => ({ layers: mixer.layers, root: mixer.root, scale: mixer.scale, bpm: mixer.bpm, camera: state.cam?.id }),
+  load: applyMix,
+  notify,
+});
+$('presets-btn').addEventListener('click', () => {
+  $('picker').hidden = true;
+  const p = $('presets');
+  p.hidden = !p.hidden;
+  if (!p.hidden) presetsUI.render();
+});
+
+// A shared link carries the mix in ?mix=. Ask before it replaces layers you already have.
+async function openSharedMix() {
+  const params = new URLSearchParams(location.search);
+  const code = params.get('mix');
+  if (!code) return;
+  params.delete('mix');
+  history.replaceState(null, '', `${location.pathname}${params.size ? `?${params}` : ''}${location.hash}`);
+  const mix = await decodeMix(code);
+  if (!mix) return notify('That shared link could not be read. It may have been cut short.');
+  if (!mixer.layers.length) return applyMix(mix);
+  const b = $('banner');
+  b.innerHTML = '';
+  const p = document.createElement('p');
+  p.textContent = `Someone shared “${mix.name}” (${mix.layers.length} layers). Load it? It replaces your current layers; save yours first if you want to keep them.`;
+  const yes = Object.assign(document.createElement('button'), { className: 'add', textContent: 'Load it' });
+  const no = Object.assign(document.createElement('button'), { className: 'ghost', textContent: 'Keep mine' });
+  yes.onclick = () => { b.hidden = true; applyMix(mix); };
+  no.onclick = () => { b.hidden = true; };
+  b.append(p, yes, no);
+  b.hidden = false;
+}
 $('add-layer-side').addEventListener('click', () => { $('picker').hidden = false; $('picker').scrollIntoView({ behavior: 'smooth', block: 'center' }); });
 
 const colorName = ({ h, s, v }) => {
@@ -777,6 +834,21 @@ new MutationObserver(syncPlay).observe($('listen'), { childList: true });
 
 /* ---------- key, scale, tempo ---------- */
 
+const saveG = () => { try { localStorage.setItem('hs:globals', JSON.stringify({ root: mixer.root, scale: mixer.scale, bpm: mixer.bpm })); } catch { /* fine */ } };
+function showGlobals() {
+  $('key-root').value = mixer.root;
+  $('scale').value = mixer.scale;
+  $('bpm').value = mixer.bpm;
+  $('bpm-v').textContent = mixer.bpm;
+}
+function setGlobals({ root, scale, bpm }) {
+  mixer.root = root;
+  mixer.scale = scale in SCALES ? scale : mixer.scale;
+  mixer.setBpm(bpm);
+  showGlobals();
+  saveG();
+}
+
 function buildGlobals() {
   const keySel = $('key-root');
   keySel.innerHTML = NOTE_NAMES.map((n, i) => `<option value="${i}">${n}</option>`).join('');
@@ -785,11 +857,7 @@ function buildGlobals() {
     const g = JSON.parse(localStorage.getItem('hs:globals'));
     if (g) { mixer.root = g.root; mixer.scale = g.scale in SCALES ? g.scale : mixer.scale; mixer.bpm = g.bpm; }
   } catch { /* fine */ }
-  keySel.value = mixer.root;
-  $('scale').value = mixer.scale;
-  $('bpm').value = mixer.bpm;
-  $('bpm-v').textContent = mixer.bpm;
-  const saveG = () => { try { localStorage.setItem('hs:globals', JSON.stringify({ root: mixer.root, scale: mixer.scale, bpm: mixer.bpm })); } catch { /* fine */ } };
+  showGlobals();
   keySel.addEventListener('change', () => { mixer.root = Number(keySel.value); saveG(); ui.render(); });
   $('scale').addEventListener('change', (e) => { mixer.scale = e.target.value; saveG(); ui.render(); });
   $('bpm').addEventListener('input', (e) => { mixer.setBpm(Number(e.target.value)); $('bpm-v').textContent = e.target.value; saveG(); });
@@ -847,6 +915,7 @@ async function init() {
   ui.trackOpen();
   ui.render();
   setTool('pick');
+  openSharedMix();
   requestAnimationFrame(frame);
   $('listen').disabled = false; // layers can play from any source, including your own video
   try {
