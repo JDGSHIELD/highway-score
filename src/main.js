@@ -121,7 +121,7 @@ async function selectCamera(cam) {
   state.videoOk = false;
   state.mode = 'live';
   $('live').hidden = true;
-  $('camera-meta').textContent = `${cam.routeName} · ${cam.place} · ${cam.elevation.toLocaleString()} ft`;
+  $('camera-meta').textContent = [cam.routeName, cam.place, cam.elevation > 0 ? `${Math.round(cam.elevation).toLocaleString()} ft` : '', cam.quality].filter(Boolean).join(' · ');
   setStatus(`${cam.name} · connecting to live video…`);
 
   // Show the latest photo right away while the video connects.
@@ -852,12 +852,37 @@ async function init() {
   try {
     state.cameras = await loadCameras();
   } catch {
-    setStatus('Couldn’t reach Caltrans. Try reloading in a minute, or use your own video.');
+    setStatus('Couldn’t load the camera list. Try reloading in a minute, or use your own video.');
     return;
   }
+  const fromHash = state.cameras.find((c) => c.id === location.hash.slice(1));
+  const start = fromHash || state.cameras.find((c) => /Castle Peak/.test(c.name)) || state.cameras.find((c) => c.route === 'I-80' && c.elevation > 5000) || state.cameras[0];
+  const regionSel = $('region');
+  const regions = [...new Set(state.cameras.map((c) => c.district))];
+  regionSel.innerHTML = regions.map((d) => {
+    const n = state.cameras.filter((c) => c.district === d).length;
+    return `<option value="${d}">${state.cameras.find((c) => c.district === d).region} (${n})</option>`;
+  }).join('');
+  regionSel.value = String(start.district);
+  fillCameraList(start.district);
+  regionSel.addEventListener('change', () => {
+    fillCameraList(Number(regionSel.value));
+    const first = state.cameras.find((c) => c.district === Number(regionSel.value));
+    $('camera').value = first.id;
+    selectCamera(first);
+  });
+  $('camera').value = start.id;
+  $('listen').disabled = false;
+  await selectCamera(start);
+  setInterval(() => { if (state.mode === 'live' && state.cam?.id !== 'upload') buildStrip(); }, STRIP_REFRESH_MS);
+}
+
+// The camera menu shows one region at a time, grouped by highway.
+function fillCameraList(district) {
   const select = $('camera');
+  select.replaceChildren();
   const groups = new Map();
-  for (const c of state.cameras) {
+  for (const c of state.cameras.filter((x) => x.district === district)) {
     if (!groups.has(c.routeName)) {
       const g = document.createElement('optgroup');
       g.label = c.routeName;
@@ -866,15 +891,9 @@ async function init() {
     }
     const o = document.createElement('option');
     o.value = c.id;
-    o.textContent = `${c.name} · ${c.elevation.toLocaleString()} ft`;
+    o.textContent = c.elevation > 0 ? `${c.name} · ${Math.round(c.elevation).toLocaleString()} ft` : c.name;
     groups.get(c.routeName).append(o);
   }
-  const fromHash = state.cameras.find((c) => c.id === location.hash.slice(1));
-  const start = fromHash || state.cameras.find((c) => /Donner Summit/.test(c.name)) || state.cameras[0];
-  select.value = start.id;
-  $('listen').disabled = false;
-  await selectCamera(start);
-  setInterval(() => { if (state.mode === 'live' && state.cam?.id !== 'upload') buildStrip(); }, STRIP_REFRESH_MS);
 }
 
 init();

@@ -1,7 +1,22 @@
-// Caltrans District 3 (Sacramento, Tahoe and the Sierra passes) publishes
-// every camera as JSON with open CORS, and most of them stream live HLS video.
-const D3_URL = 'https://cwwp2.dot.ca.gov/data/d3/cctv/cctvStatusD03.json';
-const MIN_ELEVATION = 3000; // feet: the mountains, not the valley
+// Caltrans cameras across California with live video good enough to play.
+// public/cameras.json is built by scripts/survey-cameras.py, which reads every
+// district's camera list, opens each live stream and keeps the ones that play
+// at a decent resolution and bitrate. Re-run it now and then: cameras come and go.
+
+export const REGIONS = {
+  1: 'North Coast · Eureka',
+  2: 'Northeast · Redding',
+  3: 'Sacramento, Tahoe & the Sierra',
+  4: 'Bay Area',
+  5: 'Central Coast',
+  6: 'Central Valley · Fresno',
+  7: 'Los Angeles',
+  8: 'Inland Empire',
+  9: 'Eastern Sierra',
+  10: 'Stockton · Yosemite',
+  11: 'San Diego',
+  12: 'Orange County',
+};
 
 const ROUTE_NAMES = {
   'I-80': 'I-80 · Donner Pass',
@@ -11,39 +26,27 @@ const ROUTE_NAMES = {
   'SR-267': 'SR-267 · Brockway',
 };
 
-const tidy = (name) => name.replace(/^Hwy \d+ (at|At) /, '').replace(/_/g, ' ');
+const tidy = (name) => (name || '').replace(/^(Hwy|SR|I|US)[- ]?\d+[A-Z]? (at|At|@) /, '').replace(/_/g, ' ');
+const routeNum = (r) => Number((r || '').replace(/\D/g, '')) || 999;
 
 export async function loadCameras() {
-  const res = await fetch(D3_URL);
-  if (!res.ok) throw new Error(`Caltrans camera list failed (${res.status})`);
-  const json = await res.json();
-
-  return json.data
-    .map(({ cctv }) => cctv)
-    .filter((c) => c.inService === 'true' && Number(c.location.elevation) >= MIN_ELEVATION)
-    .filter((c) => (c.imageData.streamingVideoURL || '').startsWith('https://'))
+  const res = await fetch('/cameras.json');
+  if (!res.ok) throw new Error(`Camera list failed (${res.status})`);
+  const list = await res.json();
+  return list
     .map((c) => {
-      const s = c.imageData.static;
-      const history = [];
-      for (let i = 12; i >= 1; i--) {
-        const url = s[`referenceImage${i}UpdatesAgoURL`] || s[`referenceImage${i}UpdateAgoURL`];
-        if (url) history.push({ ago: i, url });
-      }
-      const route = c.location.route;
+      const base = c.i.slice(0, c.i.lastIndexOf('/'));
+      const history = Array.isArray(c.h)
+        ? c.h.map((url, k) => ({ ago: c.h.length - k, url }))
+        : Array.from({ length: c.h }, (_, k) => ({ ago: c.h - k, url: `${base}/previous/${c.id}-${c.h - k}.jpg` }));
       return {
-        id: s.currentImageURL.split('/').slice(-2, -1)[0],
-        name: tidy(c.location.locationName),
-        place: c.location.nearbyPlace,
-        route,
-        routeName: ROUTE_NAMES[route] || route,
-        elevation: Number(c.location.elevation) || 0,
-        stream: c.imageData.streamingVideoURL,
-        still: s.currentImageURL,
-        historyMinutes: Number(s.referenceImageUpdateFrequency) || 15,
-        history,
+        id: c.id, district: c.d, name: tidy(c.n), place: c.p, route: c.r, elevation: c.e,
+        stream: c.s, still: c.i, historyMinutes: c.m, history, quality: c.q,
+        routeName: (c.d === 3 && ROUTE_NAMES[c.r]) || c.r,
+        region: REGIONS[c.d] || `District ${c.d}`,
       };
     })
-    .sort((a, b) => a.routeName.localeCompare(b.routeName) || b.elevation - a.elevation);
+    .sort((a, b) => a.district - b.district || routeNum(a.route) - routeNum(b.route) || a.route.localeCompare(b.route) || a.name.localeCompare(b.name));
 }
 
 export function loadImage(url, bust = true) {

@@ -126,6 +126,7 @@ select {
   border: 1px solid var(--line); border-radius: 5px; padding: 7px 8px; width: 100%;
 }
 .camera-meta { font-size: 13px; color: var(--muted); margin: 6px 0 14px; }
+.panel .field + .field { margin-top: 10px; }
 
 .listen {
   width: 100%; padding: 11px; border: 0; border-radius: 6px;
@@ -295,6 +296,7 @@ main > *, .stage, .panel, .tools, .palette-wrap, .monitors, .history { min-width
   main { display: flex; flex-direction: column; gap: 12px; padding: 10px 12px; }
   /* camera choice first, as one compact row */
   .panel { order: -1; align-self: stretch; padding: 10px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; align-items: end; }
+  .panel .field { grid-column: 1 / -1; }
   .panel .camera-meta { grid-column: 1 / -1; margin: 0; font-size: 12px; }
   .panel .upload { margin: 0; padding: 8px 10px; font-size: 13px; white-space: nowrap; }
   .panel .add.wide { display: none; }
