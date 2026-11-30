@@ -30,8 +30,15 @@ export const INSTRUMENTS = [
   { id: 'bell', label: 'Bell', kind: 'struck', group: 'Synths' },
   { id: 'epiano', label: 'Electric piano', kind: 'struck', group: 'Synths', dur: 2 },
   { id: 'pluck', label: 'Pluck', kind: 'struck', group: 'Synths' },
-  { id: 'drums', label: 'Drums', kind: 'struck', group: 'Percussion' },
-  { id: 'metal', label: 'Metal hits', kind: 'struck', group: 'Percussion' },
+  { id: 'drums', label: 'Drum kit (by strength)', kind: 'struck', group: 'Drums', drum: true },
+  { id: 'kick', label: 'Kick (bass drum)', kind: 'struck', group: 'Drums', drum: true },
+  { id: 'snare', label: 'Snare', kind: 'struck', group: 'Drums', drum: true },
+  { id: 'clap', label: 'Clap', kind: 'struck', group: 'Drums', drum: true },
+  { id: 'hat', label: 'Closed hi-hat', kind: 'struck', group: 'Drums', drum: true },
+  { id: 'openhat', label: 'Open hi-hat', kind: 'struck', group: 'Drums', drum: true },
+  { id: 'tom', label: 'Tom (follows the note)', kind: 'struck', group: 'Drums', drum: true },
+  { id: 'rim', label: 'Rim click', kind: 'struck', group: 'Drums', drum: true },
+  { id: 'metal', label: 'Metal hits (follows the note)', kind: 'struck', group: 'Drums', drum: true },
   { id: 'pad', label: 'Pad', kind: 'sustain', group: 'Held sounds', wave: 'fattriangle' },
   { id: 'strings', label: 'Strings', kind: 'sustain', group: 'Held sounds', wave: 'fatsawtooth' },
   { id: 'drone', label: 'Drone', kind: 'sustain', group: 'Held sounds', wave: 'sine', shift: -12 },
@@ -103,6 +110,60 @@ function held(Voice, opts, out) {
   };
 }
 
+// One drum voice, or the whole kit choosing by how hard it is hit.
+// Kick, snare, hats, clap and rim keep their own pitch; tom and metal follow the note.
+const DRUM_BUILDERS = {
+  kick: (out) => {
+    const k = new Tone.MembraneSynth({ volume: -2, pitchDecay: 0.05, octaves: 6, envelope: { attack: 0.001, decay: 0.45, sustain: 0, release: 0.2 } }).connect(out);
+    return { hit: (m, vel, time) => k.triggerAttackRelease('C1', 0.3, time, vel), dispose: () => k.dispose() };
+  },
+  tom: (out) => {
+    const t = new Tone.MembraneSynth({ volume: -6, pitchDecay: 0.08, octaves: 2.5, envelope: { attack: 0.001, decay: 0.5, sustain: 0, release: 0.3 } }).connect(out);
+    return { hit: (m, vel, time) => t.triggerAttackRelease(toNote(Math.max(36, Math.min(m, 60))), 0.4, time, vel), dispose: () => t.dispose() };
+  },
+  snare: (out) => {
+    const f = new Tone.Filter(1800, 'bandpass').connect(out);
+    const n = new Tone.NoiseSynth({ volume: -8, envelope: { attack: 0.001, decay: 0.18, sustain: 0 } }).connect(f);
+    const body = new Tone.MembraneSynth({ volume: -14, octaves: 1.5, envelope: { attack: 0.001, decay: 0.12, sustain: 0 } }).connect(out);
+    return { hit: (m, vel, time) => { n.triggerAttackRelease(0.15, time, vel); body.triggerAttackRelease('G2', 0.1, time, vel); }, dispose: () => { n.dispose(); f.dispose(); body.dispose(); } };
+  },
+  clap: (out) => {
+    const f = new Tone.Filter(1200, 'bandpass').connect(out);
+    const n = new Tone.NoiseSynth({ volume: -6, envelope: { attack: 0.001, decay: 0.09, sustain: 0 } }).connect(f);
+    // Three quick bursts read as a clap.
+    return { hit: (m, vel, time) => [0, 0.012, 0.026].forEach((d, i) => n.triggerAttackRelease(i < 2 ? 0.01 : 0.12, time + d, vel)), dispose: () => { n.dispose(); f.dispose(); } };
+  },
+  hat: (out) => {
+    const f = new Tone.Filter(7000, 'highpass').connect(out);
+    const n = new Tone.NoiseSynth({ volume: -14, envelope: { attack: 0.001, decay: 0.05, sustain: 0 } }).connect(f);
+    return { hit: (m, vel, time) => n.triggerAttackRelease(0.04, time, Math.min(1, vel + 0.2)), dispose: () => { n.dispose(); f.dispose(); } };
+  },
+  openhat: (out) => {
+    const f = new Tone.Filter(6000, 'highpass').connect(out);
+    const n = new Tone.NoiseSynth({ volume: -16, envelope: { attack: 0.001, decay: 0.45, sustain: 0 } }).connect(f);
+    return { hit: (m, vel, time) => n.triggerAttackRelease(0.4, time, Math.min(1, vel + 0.2)), dispose: () => { n.dispose(); f.dispose(); } };
+  },
+  rim: (out) => {
+    const s = new Tone.Synth({ volume: -10, oscillator: { type: 'square' }, envelope: { attack: 0.001, decay: 0.03, sustain: 0, release: 0.02 } }).connect(new Tone.Filter(2500, 'highpass').connect(out));
+    return { hit: (m, vel, time) => s.triggerAttackRelease(1700, 0.02, time, vel), dispose: () => s.dispose() };
+  },
+};
+export const DRUM_VOICES = Object.keys(DRUM_BUILDERS);
+
+function drumKit(id, out) {
+  const want = id === 'drums' ? ['kick', 'snare', 'hat'] : [id];
+  const v = Object.fromEntries(want.map((k) => [k, DRUM_BUILDERS[k](out)]));
+  return {
+    play(m, vel, dur, time) {
+      // The kit: strong hits are kicks, middle ones snares, light ones hats.
+      const k = id !== 'drums' ? id : vel > 0.7 ? 'kick' : vel > 0.4 ? 'snare' : 'hat';
+      v[k].hit(m, vel, time);
+    },
+    releaseAll() {},
+    dispose() { Object.values(v).forEach((d) => d.dispose()); },
+  };
+}
+
 export function makeInstrument(id, out, wave) {
   const info = instrumentInfo(id);
   if (info.sample) return sampler(info.sample, out);
@@ -139,9 +200,11 @@ export function makeInstrument(id, out, wave) {
     case 'chip':
       return poly(Tone.Synth, { oscillator: osc, volume: -20, envelope: { attack: 0.001, decay: 0.15, sustain: 0.2, release: 0.1 } }, out);
     case 'metal': {
-      const m = new Tone.MetalSynth({ volume: -20, envelope: { attack: 0.001, decay: 0.5, release: 0.2 }, harmonicity: 5.1, modulationIndex: 24, resonance: 3000, octaves: 1.5 }).connect(out);
+      // Tone 15's MetalSynth takes (note, duration, time, velocity). The old v14 call
+      // (duration, time, velocity) played a 0.3 Hz "note", which is silent.
+      const m = new Tone.MetalSynth({ volume: -14, envelope: { attack: 0.001, decay: 0.6, release: 0.3 }, harmonicity: 5.1, modulationIndex: 24, resonance: 4000, octaves: 1.5 }).connect(out);
       return {
-        play(n, vel, dur, time) { m.frequency.setValueAtTime(Tone.Frequency(n, 'midi').toFrequency() / 2, time); m.triggerAttackRelease(0.3, time, vel); },
+        play(n, vel, dur, time) { m.triggerAttackRelease(Tone.Frequency(n, 'midi').toFrequency() / 2, 0.3, time, vel); },
         releaseAll() {},
         dispose() { m.dispose(); },
       };
@@ -155,21 +218,8 @@ export function makeInstrument(id, out, wave) {
         dispose() { voices.forEach((v) => v.dispose()); },
       };
     }
-    case 'drums': {
-      const kick = new Tone.MembraneSynth({ volume: -4 }).connect(out);
-      const hat = new Tone.NoiseSynth({ volume: -18, envelope: { attack: 0.001, decay: 0.06, sustain: 0 } }).connect(new Tone.Filter(7000, 'highpass').connect(out));
-      const snare = new Tone.NoiseSynth({ volume: -12, envelope: { attack: 0.001, decay: 0.18, sustain: 0 } }).connect(new Tone.Filter(1800, 'bandpass').connect(out));
-      return {
-        // Strong hits are kicks, middle ones snares, light ones hats.
-        play(m, vel, dur, time) {
-          if (vel > 0.7) kick.triggerAttackRelease(toNote(Math.min(m, 45)), 0.3, time, vel);
-          else if (vel > 0.4) snare.triggerAttackRelease(0.15, time, vel);
-          else hat.triggerAttackRelease(0.05, time, vel + 0.3);
-        },
-        releaseAll() {},
-        dispose() { kick.dispose(); hat.dispose(); snare.dispose(); },
-      };
-    }
+    case 'drums': case 'kick': case 'snare': case 'clap': case 'hat': case 'openhat': case 'tom': case 'rim':
+      return drumKit(id, out);
     case 'pad':
       return held(Tone.Synth, { oscillator: osc, volume: -12, envelope: { attack: 2.5, decay: 1, sustain: 0.9, release: 4 } }, out);
     case 'strings':

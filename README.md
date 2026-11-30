@@ -16,9 +16,16 @@ The page starts silent. Every sound is a **layer** with three parts: what it lis
 | Motion | Beats when the picture moves, a hard hit on a sudden change. |
 | Light | A held chord whose brightness follows the picture. |
 | A zone | Sky, ridge, median or road, played in turn on the pulse. |
+| A signal | The picture as a video signal (scan line, levels, detail, color wheel) used as a wave shape, a chord, an EQ on the whole mix or the mix volume. |
 | The original piece | The weather/zone score below, as a single layer. |
 
-Instruments: sampled piano, harp, guitar, xylophone, cello and flute (in `public/samples`, CC-BY 3.0, see `public/samples/CREDITS.md`), plus synth bell, pluck, glass, drums, and held pad, drone, organ and wind. Effects per layer: echo (in time with the tempo), reverb, drive and muffle. Key, scale and tempo are global. Layers are saved in the browser.
+Instruments: sampled piano, harp, guitar, xylophone, cello and flute (in `public/samples`, CC-BY 3.0, see `public/samples/CREDITS.md`), synths (keys, bass, lead, 8-bit, glass, bell, electric piano, pluck), drums (kick, snare, clap, closed and open hi-hat, tom, rim, metal, or a kit chosen by strength), and held pad, strings, drone, organ and wind. Effects per layer: echo (in time with the tempo), reverb, drive and muffle. Key, scale and tempo are global.
+
+Struck layers play on the beat or on a **step pattern** of 3–16 sixteenths that the picture gates; odd lengths make polyrhythms. Vehicles and tripwires can lock to the beat.
+
+**Save & share** keeps named mixes and per-layer sounds in the browser, and shares a mix as a link or a `.json` file.
+
+📖 **Full guide: [docs/wiki](docs/wiki/Home.md)** (getting started, every layer type, signals, drums and patterns, sharing, developer guide, and a review of the layer system).
 
 **Your own video** plays from a file on the device and is never uploaded.
 

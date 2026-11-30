@@ -33,6 +33,23 @@ export const SOURCES = {
 };
 
 const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
+
+// Sources that give a steady level the beat can sample, as opposed to events (vehicles, tripwires).
+export const RHYTHMIC = ['color', 'motion', 'light', 'signal'];
+export const STEP_COUNTS = [3, 4, 5, 6, 7, 8, 12, 16];
+
+// A sensible first pattern for an instrument, as 0/1 steps of a 16th note each.
+export function defaultPattern(inst, steps) {
+  const on = {
+    kick: (i) => i % 4 === 0,
+    snare: (i) => i % 8 === 4,
+    clap: (i) => i % 8 === 4,
+    hat: (i) => i % 2 === 0,
+    openhat: (i) => i % 4 === 2,
+    rim: (i) => i % 8 === 3 || i % 8 === 6,
+  }[inst] || ((i) => i % 4 === 0);
+  return Array.from({ length: steps }, (_, i) => (on(i) ? 1 : 0));
+}
 let nextId = Date.now() % 100000;
 
 export function newLayer(source, extra = {}) {
@@ -53,6 +70,10 @@ export function newLayer(source, extra = {}) {
     chance: 1,
     octave: 0,
     every: 1,
+    rhythm: 'beat',   // beat: every N beats · pattern: a step pattern the picture gates
+    steps: 8,
+    pattern: null,
+    lock: false,      // vehicles and tripwires: wait for the next 16th note
     fx: { echo: { on: false, amt: 0.35 }, reverb: { on: true, amt: 0.35 }, drive: { on: false, amt: 0.3 }, filter: { on: false, amt: 0.5 } },
     ...defaults,
     source,
@@ -72,6 +93,8 @@ export class Mixer {
     this.inputs = { presence: new Map(), zones: [], motion: 0, brightness: 0.5, signals: null };
     this.eqGains = new Array(8).fill(0);
     this.beat = 0;
+    this.stepCount = 0;
+    this.playheads = new Map(); // layer id -> the step it is on, for the pattern grid
     this.zoneCursor = 0;
     this.onNote = null;        // ({ layerId, x, y, note, rgb }) => void
     this.score = null;         // the original Score, created on demand
@@ -110,6 +133,7 @@ export class Mixer {
       await this.reverb.generate();
       Tone.Transport.bpm.value = this.bpm;
       Tone.Transport.scheduleRepeat((time) => this.tick(time), '4n');
+      Tone.Transport.scheduleRepeat((time) => this.step(time), '16n');
       this.started = true;
       for (const l of this.layers) this.ensureVoice(l);
     }
@@ -319,30 +343,68 @@ export class Mixer {
       if (z?.n && Math.random() < l.chance) this.strike(l, 0.35 + 0.4 * clamp((z.colorful || 0) * 4) + 0.2 * (z.l || 0), this.colorToMidi(zoneHsv(z), l.octave), time, z.x, z.y, z.rgb);
     }
     for (const l of this.layers) {
-      if (!l.on || this.beat % l.every) continue;
-      const info = instrumentInfo(l.inst);
-      if (info.kind !== 'struck' || Math.random() >= l.chance) continue;
-      if (l.source.type === 'color') {
-        const p = this.inputs.presence.get(l.id);
-        if (!p || p.level < 0.03) continue;
-        this.strike(l, 0.25 + 0.7 * p.level, this.colorToMidi(p.hsv, l.octave), time, p.x * 320, p.y * 180, p.rgb);
-      } else if (l.source.type === 'motion') {
-        const m = this.inputs.motion;
-        if (m < 0.06) continue;
-        this.strike(l, clamp(0.2 + m), this.degreeToMidi(Math.floor(m * 5), 36 + 12 * l.octave), time, 160, 90);
-      } else if (l.source.type === 'signal' && l.source.apply === 'chord') {
-        const notes = this.chordNotes(l);
-        notes.forEach((m, i) => this.strike(l, 0.55 - i * 0.08, m, time + i * 0.02, 160, 90));
-      } else if (l.source.type === 'signal' && l.source.apply === 'shape') {
-        // Struck instruments play the signal's peak: where along the trace it is highest.
-        const sig = this.signalFor(l);
-        if (!sig) continue;
-        const peak = sig.wave.indexOf(Math.max(...sig.wave)) / sig.wave.length;
-        this.strike(l, 0.3 + 0.5 * Math.max(...sig.wave), this.degreeToMidi(Math.floor(peak * SCALES[this.scale].length * 2), 48 + 12 * l.octave), time, peak * 320, 90);
-      } else if (l.source.type === 'light' && this.beat % 4 === 0) {
-        this.strike(l, 0.3 + 0.5 * this.inputs.brightness, this.degreeToMidi(Math.floor(this.inputs.brightness * 7), 48 + 12 * l.octave), time, 160, 30);
-      }
+      if (!l.on || this.beat % l.every || this.usesPattern(l)) continue;
+      if (instrumentInfo(l.inst).kind !== 'struck' || Math.random() >= l.chance) continue;
+      if (l.source.type === 'light' && this.beat % 4 !== 0) continue; // light is slow
+      this.play(l, this.hitsFor(l), time);
     }
+  }
+
+  usesPattern(l) {
+    return l.rhythm === 'pattern' && RHYTHMIC.includes(l.source.type) && Array.isArray(l.pattern) && l.pattern.length > 0;
+  }
+
+  // One 16th note. Layers with a pattern play their lit steps, if the picture lets them.
+  step(time) {
+    if (!this.playing) return;
+    const n = this.stepCount++;
+    for (const l of this.layers) {
+      if (!l.on || !this.usesPattern(l)) continue;
+      const i = n % l.pattern.length;
+      this.playheads.set(l.id, { i, at: performance.now() + Math.max(0, (time - Tone.now()) * 1000) });
+      if (!l.pattern[i] || instrumentInfo(l.inst).kind !== 'struck' || Math.random() >= l.chance) continue;
+      this.play(l, this.hitsFor(l), time);
+    }
+  }
+
+  play(l, hits, time) {
+    hits.forEach((h, i) => this.strike(l, h.vel, h.midi, time + i * 0.02, h.x, h.y, h.rgb));
+  }
+
+  // What a level-type layer would play right now: [] when the picture is quiet for it.
+  hitsFor(l) {
+    const t = l.source.type;
+    if (t === 'color') {
+      const p = this.inputs.presence.get(l.id);
+      if (!p || p.level < 0.03) return [];
+      return [{ vel: 0.25 + 0.7 * p.level, midi: this.colorToMidi(p.hsv, l.octave), x: p.x * 320, y: p.y * 180, rgb: p.rgb }];
+    }
+    if (t === 'motion') {
+      const m = this.inputs.motion;
+      if (m < 0.06) return [];
+      return [{ vel: clamp(0.2 + m), midi: this.degreeToMidi(Math.floor(m * 5), 36 + 12 * l.octave), x: 160, y: 90 }];
+    }
+    if (t === 'light') {
+      const b = this.inputs.brightness;
+      return [{ vel: 0.3 + 0.5 * b, midi: this.degreeToMidi(Math.floor(b * 7), 48 + 12 * l.octave), x: 160, y: 30 }];
+    }
+    if (t === 'signal' && l.source.apply === 'chord') {
+      return this.chordNotes(l).map((m, i) => ({ vel: 0.55 - i * 0.08, midi: m, x: 160, y: 90 }));
+    }
+    if (t === 'signal' && l.source.apply === 'shape') {
+      // Struck instruments play the signal's peak: where along the trace it is highest.
+      const sig = this.signalFor(l);
+      if (!sig) return [];
+      const top = Math.max(...sig.wave);
+      const peak = sig.wave.indexOf(top) / sig.wave.length;
+      return [{ vel: 0.3 + 0.5 * top, midi: this.degreeToMidi(Math.floor(peak * SCALES[this.scale].length * 2), 48 + 12 * l.octave), x: peak * 320, y: 90 }];
+    }
+    return [];
+  }
+
+  // Event notes play at once, or on the next 16th when the layer is locked to the beat.
+  eventTime(l) {
+    return l.lock && Tone.Transport.state === 'started' ? Tone.Transport.nextSubdivision('16n') : Tone.now() + 0.02;
   }
 
   // A vehicle was recognized on the road.
@@ -353,7 +415,7 @@ export class Mixer {
     for (const l of this.layers) {
       if (!l.on || l.source.type !== 'vehicles' || Math.random() >= l.chance) continue;
       const vel = clamp(0.35 + clamp(v.speed / 60) * 0.5);
-      this.strike(l, vel, this.colorToMidi({ h: v.h, s: v.s, l: v.l }, oct + l.octave), Tone.now() + 0.02, v.x, v.y, v.s > 0.22 ? [v.r, v.g, v.b] : null);
+      this.strike(l, vel, this.colorToMidi({ h: v.h, s: v.s, l: v.l }, oct + l.octave), this.eventTime(l), v.x, v.y, v.s > 0.22 ? [v.r, v.g, v.b] : null);
     }
   }
 
@@ -361,7 +423,7 @@ export class Mixer {
   wire(layer, speed, x, y) {
     if (!this.playing || !layer.on || Math.random() >= layer.chance) return;
     const midi = this.degreeToMidi(layer.source.degree ?? 0, 60 + 12 * layer.octave);
-    this.strike(layer, clamp(0.45 + clamp(speed / 60) * 0.5), midi, Tone.now() + 0.01, x, y);
+    this.strike(layer, clamp(0.45 + clamp(speed / 60) * 0.5), midi, this.eventTime(layer), x, y);
   }
 
   strike(l, vel, midi, time, x = 160, y = 90, rgb = null) {
@@ -371,7 +433,10 @@ export class Mixer {
     const m = midi + (info.shift || 0);
     v.pan.pan.rampTo((x / 320) * 1.6 - 0.8, 0.03, time);
     v.inst.play(m, vel, info.dur || 2, time);
-    v.flash = performance.now();
+    // The card and picture light up when the note sounds, not when it was scheduled.
+    const delay = Math.max(0, (time - Tone.now()) * 1000);
+    v.flash = performance.now() + delay;
+    if (delay > 5) { setTimeout(() => this.onNote?.({ layerId: l.id, x, y, note: Tone.Frequency(m, 'midi').toNote(), rgb, vel }), delay); return; }
     this.onNote?.({ layerId: l.id, x, y, note: Tone.Frequency(m, 'midi').toNote(), rgb, vel });
   }
 
