@@ -1,3 +1,4 @@
+import { inject } from '@vercel/analytics';
 import { W, H, analyze, sample, setCaptionMask } from './analysis.js';
 import { ZONES, ZoneMap, zoneStats, zoneLayers } from './zones.js';
 import { loadCameras, loadImage } from './cameras.js';
@@ -11,6 +12,9 @@ import { Monitors } from './monitors.js';
 import { LayerUI, swatchOf } from './layers-ui.js';
 import { cleanLayers, decodeMix } from './presets.js';
 import { PresetsUI } from './presets-ui.js';
+
+// Initialize Vercel Web Analytics
+inject();
 
 const $ = (id) => document.getElementById(id);
 const view = $('view');
