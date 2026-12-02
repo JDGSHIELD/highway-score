@@ -96,3 +96,6 @@ const buf = await Tone.Offline(({ destination }) => {
   inst.play(60, 0.9, 0.5, 0.05);
 }, 1);
 ```
+
+## First-visit tour
+`src/tour.js` holds the five steps (`STEPS`: CSS selectors to spotlight, title, body). A step with `play: true` calls `play()` from `main.js`, which loads `ui.starter()` when the mixer is empty and clicks Play inside the same user gesture so audio is allowed. Styles are under `/* first-visit tour */` in `style.css`; the docked video is hidden while the tour runs.

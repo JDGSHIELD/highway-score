@@ -1,5 +1,7 @@
 # Getting started
 
+**First visit:** a five-step tour points at the camera, the camera picker, Play, the signal monitors and the layers. Its Play step loads the starter mix if you have no layers, so you hear something straight away. **Skip tour** ends it. It shows once per browser (`localStorage` key `highway-score/tour`); **How it works → Take the tour** replays it, and `?notour` in the URL suppresses it.
+
 1. **Pick a camera** (top of the side panel on a computer, top of the page on a phone), or tap **Use your own video**. Your video plays on your device and is never uploaded.
 2. Press **Play**. It is silent: there are no layers yet.
 3. Under the picture, choose **Pick color** and touch something in the picture, such as the road or the sky. A color layer appears and starts playing. Or tap one of the swatches in **Colors in the picture now**.
