@@ -17,6 +17,8 @@ export const VOICE_DEFAULTS = {
   evenness: 0.5, // 0..1 compression
   volume: 0,     // dB
   tune: 0,       // 0 = off … 1 = hard snap to the key
+  shift: 0,      // semitones; negative = deeper voice
+  warmth: 0,     // dB low-shelf body at 180 Hz
   monitor: false // hear yourself (headphones!)
 };
 
@@ -58,9 +60,10 @@ export class VoiceCleaner {
     n.sum = new GainNode(ctx);
     n.fx = new AudioWorkletNode(ctx, 'voice-fx', {
       numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1],
-      processorOptions: { gate: this.p.gate, tune: this.p.tune, ...this.key },
+      processorOptions: { gate: this.p.gate, tune: this.p.tune, shift: this.p.shift, ...this.key },
     });
     n.fx.port.onmessage = (e) => this.onPitch?.(e.data);
+    n.warmth = new BiquadFilterNode(ctx, { type: 'lowshelf', frequency: 180 });
     n.box = new BiquadFilterNode(ctx, { type: 'peaking', frequency: 320, Q: 1.0, gain: -3 }); // boxy laptop-mic mud
     n.presence = new BiquadFilterNode(ctx, { type: 'peaking', frequency: 4000, Q: 0.8 }); // words cut through the music
     n.air = new BiquadFilterNode(ctx, { type: 'highshelf', frequency: 10000, gain: 1.5 });
@@ -73,7 +76,7 @@ export class VoiceCleaner {
     n.src.connect(n.mono).connect(n.rumble);
     n.rumble.connect(n.denoise).connect(n.wet).connect(n.sum);
     n.rumble.connect(n.dryDelay).connect(n.dry).connect(n.sum);
-    n.sum.connect(n.fx).connect(n.box).connect(n.presence).connect(n.air).connect(n.comp).connect(n.volume).connect(n.limit);
+    n.sum.connect(n.fx).connect(n.warmth).connect(n.box).connect(n.presence).connect(n.air).connect(n.comp).connect(n.volume).connect(n.limit);
     n.limit.connect(n.out);
     n.limit.connect(n.monitor).connect(ctx.destination);
 
@@ -91,11 +94,12 @@ export class VoiceCleaner {
     ramp(n.wet.gain, p.noise);
     ramp(n.dry.gain, 1 - p.noise);
     ramp(n.presence.gain, p.clarity);
+    ramp(n.warmth.gain, p.warmth);
     ramp(n.comp.ratio, 1 + p.evenness * 7);
     // Make up what the compressor takes, so evenness doesn't also turn you down.
     ramp(n.volume.gain, 10 ** ((p.volume + 1 + p.evenness * 8) / 20));
     ramp(n.monitor.gain, p.monitor ? 1 : 0);
-    n.fx.port.postMessage({ gate: p.gate, tune: p.tune });
+    n.fx.port.postMessage({ gate: p.gate, tune: p.tune, shift: p.shift });
   }
 
   set(key, value) {

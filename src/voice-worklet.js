@@ -16,11 +16,13 @@ class VoiceFx extends AudioWorkletProcessor {
     super();
     this.gateDb = -80;
     this.tune = 0;
+    this.shift = 0;
     this.root = 2;
     this.scale = [0, 2, 4, 7, 9];
     const set = (m) => {
       if ('gate' in m) this.gateDb = m.gate;
       if ('tune' in m) this.tune = m.tune;
+      if ('shift' in m) this.shift = m.shift;
       if ('root' in m) this.root = m.root;
       if ('scale' in m) this.scale = m.scale;
     };
@@ -107,6 +109,8 @@ class VoiceFx extends AudioWorkletProcessor {
     const open = 10 ** (this.gateDb / 20);
     const close = open * 0.6;
     const tuneOn = this.tune > 0;
+    const base = 2 ** (this.shift / 12);
+    const pitchOn = tuneOn || this.shift !== 0;
     // Retune speed per sample: ~400 ms glide at the low end, ~2 ms (a hard snap) at the top.
     const alpha = tuneOn ? 0.00004 * 300 ** this.tune : 0;
 
@@ -117,15 +121,17 @@ class VoiceFx extends AudioWorkletProcessor {
 
       // ---- autotune ----
       let y = v;
-      if (tuneOn) {
-        if (++this.sinceHop >= HOP) {
+      if (pitchOn) {
+        if (tuneOn && ++this.sinceHop >= HOP) {
           this.sinceHop = 0;
           const hz = this.detect();
-          this.target = hz ? this.snap(hz) : 1;
+          // Snap where the voice ends up after the shift, so a deeper voice still lands in key.
+          this.target = hz ? base * this.snap(hz * base) : base;
           // Report what it hears ~6 times a second, for the panel's note readout.
           if (currentTime - this.reported > 0.16) { this.reported = currentTime; this.port.postMessage({ hz, ratio: this.target }); }
         }
-        this.ratio += (this.target - this.ratio) * alpha;
+        if (!tuneOn) this.target = base;
+        this.ratio += (this.target - this.ratio) * (tuneOn ? alpha : 0.002);
         // Two read heads sweeping a delay line, crossfaded: pitch up when the delay shrinks.
         this.phase += (1 - this.ratio) / SHIFT_W;
         this.phase -= Math.floor(this.phase);

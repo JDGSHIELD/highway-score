@@ -12,6 +12,8 @@ const SLIDERS = [
   { k: 'gate', label: 'Mute between words', min: -80, max: -25, step: 1, show: (v) => (v <= -80 ? 'Off' : `${v} dB`), hint: 'Silences the mic when you’re not talking: clicks, breaths, the room. Raise until the quiet bits go silent but words don’t get clipped.' },
   { k: 'clarity', label: 'Clarity', min: 0, max: 8, step: 0.5, show: (v) => `+${v} dB`, hint: 'Lifts the part of your voice that cuts through the music.' },
   { k: 'evenness', label: 'Evenness', min: 0, max: 1, step: 0.01, show: (v) => `${Math.round(v * 100)}%`, hint: 'Brings quiet words up and loud ones down.' },
+  { k: 'warmth', label: 'Warmth', min: 0, max: 8, step: 0.5, show: (v) => `+${v} dB`, hint: 'Adds low-end body for a fuller, deeper sound without changing your pitch. Cleanest way to sound deeper.' },
+  { k: 'shift', label: 'Pitch', min: -6, max: 6, step: 0.5, show: (v) => (v === 0 ? 'Natural' : `${v > 0 ? '+' : ''}${v} semitones`), hint: 'Moves your voice down (deeper) or up. −1 to −3 still sounds like you; past that it turns into a character voice.' },
   { k: 'volume', label: 'Voice volume', min: -12, max: 12, step: 0.5, show: (v) => `${v > 0 ? '+' : ''}${v} dB`, hint: '' },
   { k: 'tune', label: 'Autotune', min: 0, max: 1, step: 0.01, show: (v) => (v === 0 ? 'Off' : v < 0.45 ? 'Natural' : v < 0.85 ? 'Strong' : 'Robot'), hint: 'Pulls your pitch onto the song’s key and scale. Low is a gentle nudge; all the way up is the hard, robotic snap.' },
 ];

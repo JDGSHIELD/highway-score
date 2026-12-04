@@ -19,6 +19,7 @@
   - *Mute between words* is a noise gate. Raise it until the pauses go silent.
   - *Echo removal* is the browser's echo cancellation.
   - *Clarity* lifts the 4 kHz range, *Evenness* sets the compression, and *Voice volume* sets the level.
+  - *Warmth* adds low-end body (a low shelf at 180 Hz), and *Pitch* moves your voice by up to ±6 semitones. Negative is deeper. Up to −3 still sounds like you. With autotune on, the shifted voice is what gets snapped to the key.
   - *Autotune* snaps your pitch to the song's current key and scale. Low settings give a gentle nudge; the top setting is the hard, robotic snap. The readout shows the note it hears and the note it moves it to.
   - *Hear myself* plays your processed voice back to you. Use headphones only, or it will feed back.
   Settings are kept in this browser. The chain always cuts rumble below 85 Hz, dips boxiness at 320 Hz and limits peaks.
