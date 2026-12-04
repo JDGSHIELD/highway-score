@@ -965,6 +965,8 @@ $('rec').addEventListener('click', async () => {
   const btn = $('rec');
   const mode = $('rec-mode').value;
   if (mode === 'vertical' && !document.body.classList.contains('stream')) setStream(true);
+  if (mode === 'vertical' || mode === 'tab') await media.ensureForTake();
+  if (!mixer.layers.some((l) => l.on)) notify('No layers are on yet, so the take will be silent. Add a layer or load a starter mix.');
   if (!mixer.playing) {
     $('listen').textContent = 'Starting…';
     await mixer.start();

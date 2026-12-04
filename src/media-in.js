@@ -39,10 +39,17 @@ export class MediaIn {
     Object.assign(this, els, { onMic, onError });
     this.cam = null;
     this.mic = null;
-    this.camBtn.addEventListener('click', () => (this.cam ? this.stopCam() : this.startCam()));
-    this.micBtn.addEventListener('click', () => (this.mic ? this.stopMic() : this.startMic()));
+    this.touched = { cam: false, mic: false };
+    this.camBtn.addEventListener('click', () => { this.touched.cam = true; return this.cam ? this.stopCam() : this.startCam(); });
+    this.micBtn.addEventListener('click', () => { this.touched.mic = true; return this.mic ? this.stopMic() : this.startMic(); });
     this.camSel.addEventListener('change', () => this.startCam(this.camSel.value));
     this.micSel.addEventListener('change', () => this.startMic(this.micSel.value));
+  }
+
+  // Before a take: turn on whatever the person hasn't deliberately switched off.
+  async ensureForTake() {
+    if (!this.cam && !this.touched.cam) await this.startCam();
+    if (!this.mic && !this.touched.mic) await this.startMic();
   }
 
   async startCam(deviceId) {
