@@ -45,10 +45,11 @@
           <button id="mic-btn" class="ghost" aria-pressed="false">Mic</button>
           <span class="mic-meter" id="mic-meter" hidden title="Mic level"><i></i></span>
           <select id="mic-dev" aria-label="Which microphone" hidden></select>
-          <button id="clean-btn" class="ghost" aria-pressed="true" title="Removes background noise and evens out your voice">Clean voice</button>
+          <button id="voice-btn" class="ghost" aria-expanded="false" aria-controls="voice-panel">Voice settings ▾</button>
           <button id="stream-btn" class="ghost" aria-pressed="false">Stream mode</button>
           <span class="rec-hint" id="rec-hint">The mix is recorded straight from the app, not the speakers. Use headphones when the mic is on.</span>
         </div>
+        <div class="voice-panel" id="voice-panel" hidden aria-label="Voice settings"></div>
         <div class="tools" aria-label="Tools for the picture">
           <div class="segmented" role="group" aria-label="What touching the picture does">
             <button id="tool-pick" aria-pressed="false">Pick color</button>

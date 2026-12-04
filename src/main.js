@@ -13,6 +13,7 @@ import { cleanLayers, decodeMix } from './presets.js';
 import { PresetsUI } from './presets-ui.js';
 import { Recorder, recordingSupported, tabCaptureSupported, download } from './recorder.js';
 import { MediaIn } from './media-in.js';
+import { VoiceUI } from './voice-ui.js';
 
 const $ = (id) => document.getElementById(id);
 const view = $('view');
@@ -989,7 +990,7 @@ $('rec').addEventListener('click', async () => {
 const recHintDefault = $('rec-hint').textContent;
 const media = new MediaIn({
   video: $('face-video'), face: $('face'), camBtn: $('cam-btn'), micBtn: $('mic-btn'),
-  camSel: $('cam-dev'), micSel: $('mic-dev'), meter: $('mic-meter'), cleanBtn: $('clean-btn'),
+  camSel: $('cam-dev'), micSel: $('mic-dev'), meter: $('mic-meter'),
 }, {
   onMic: (stream) => {
     recorder.setMic(stream);
@@ -1001,6 +1002,24 @@ const media = new MediaIn({
     if (msg) notify(msg);
   },
 });
+
+new VoiceUI($('voice-panel'), media).bind();
+$('voice-btn').addEventListener('click', () => {
+  const open = $('voice-panel').hidden;
+  $('voice-panel').hidden = !open;
+  $('voice-btn').setAttribute('aria-expanded', String(open));
+  $('voice-btn').textContent = open ? 'Voice settings ▴' : 'Voice settings ▾';
+});
+// Autotune follows the song's key and scale, whatever changed them (menus, presets, shared links).
+{
+  let last = '';
+  setInterval(() => {
+    const now = `${mixer.root}|${mixer.scale}`;
+    if (now === last) return;
+    last = now;
+    media.cleaner.setKey(mixer.root, SCALES[mixer.scale]);
+  }, 500);
+}
 
 // Drag the face bubble anywhere.
 {

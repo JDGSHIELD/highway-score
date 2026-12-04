@@ -13,7 +13,15 @@
 - **Camera** shows your webcam as a round bubble you can drag around the page. The vertical mode draws your face from the camera directly.
 - A green **level bar** next to Mic shows the mic is hearing you; it turns red when too loud. If you have more than one camera or mic (say a USB or wireless mic), a menu appears next to each button to pick it.
 - If the camera or mic won't start, a red line under the buttons says why and which setting to change: the site permission (the icon left of the address), the computer's privacy settings (Mac: System Settings › Privacy & Security; Windows: Settings › Privacy & security), or another app holding the device.
-- **Clean voice** (on by default) runs your mic through a cleanup chain before it's recorded: a rumble cut at 85 Hz, RNNoise (a small neural noise remover, running locally), a -3 dB cut at 320 Hz for boxiness, a +3.5 dB presence lift at 4 kHz so words cut through the music, a compressor to even out loud and quiet, and a limiter. The browser's own noise suppression and auto-gain are switched off while it's on. The level bar shows the cleaned signal.
+- **Voice settings** opens live controls for your mic, all adjustable while you talk:
+  - *Process my voice* turns the whole chain on or off. Off records the plain mic, with the browser's own noise suppression.
+  - *Background noise removal* sets how much of the RNNoise-cleaned signal is used. RNNoise is a small neural noise remover that runs locally.
+  - *Mute between words* is a noise gate. Raise it until the pauses go silent.
+  - *Echo removal* is the browser's echo cancellation.
+  - *Clarity* lifts the 4 kHz range, *Evenness* sets the compression, and *Voice volume* sets the level.
+  - *Autotune* snaps your pitch to the song's current key and scale. Low settings give a gentle nudge; the top setting is the hard, robotic snap. The readout shows the note it hears and the note it moves it to.
+  - *Hear myself* plays your processed voice back to you. Use headphones only, or it will feed back.
+  Settings are kept in this browser. The chain always cuts rumble below 85 Hz, dips boxiness at 320 Hz and limits peaks.
 - **Mic** adds your voice to the recording. Your voice goes only into the file, never back out of the speakers. Wear headphones, or the mic also picks up the music from the speakers.
 - The first two modes ask you to share **this tab**: pick the Highway Score tab and press Share. Press Record again, or *Stop sharing* in the browser bar, to finish. The file downloads as `highway-score-<date>-<time>`, and nothing is uploaded.
 - The tab modes need a desktop browser. Chrome or Edge works best, and the Highway Score tab must stay in front while recording. On a phone, use the phone's own screen recorder.
