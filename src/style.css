@@ -345,3 +345,43 @@ main > *, .stage, .panel, .tools, .palette-wrap, .monitors, .history { min-width
 }
 .layer details.hint { margin-top: 6px; padding-top: 0; }
 .layer details.hint p { margin: 4px 0 0; }
+
+/* ---------- record and stream ---------- */
+.rec-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 10px; }
+.rec-bar select { width: auto; padding: 5px 8px; font-size: 13px; }
+.rec {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 34px;
+  background: transparent; color: var(--ink); border: 1px solid var(--line); border-radius: 999px;
+  padding: 5px 14px 5px 10px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.rec i { width: 11px; height: 11px; border-radius: 50%; background: #e5484d; flex: none; }
+.rec[aria-pressed="true"] { border-color: #e5484d; background: rgba(229, 72, 77, 0.12); }
+.rec[aria-pressed="true"] i { animation: rec-blink 1s steps(2, start) infinite; }
+.rec:disabled { opacity: 0.5; cursor: default; }
+@keyframes rec-blink { to { visibility: hidden; } }
+.rec-hint { font-size: 12px; color: var(--muted); }
+.cam-spot { display: none; }
+
+/* Stream mode: picture left, layers right, nothing else. Fixed places so OBS crops never move. */
+body.stream { display: grid; grid-template-columns: minmax(0, 1fr) 400px; height: 100vh; overflow: hidden; }
+body.stream > header, body.stream .about, body.stream > footer, body.stream .dock,
+body.stream .panel, body.stream .monitors, body.stream .palette-wrap, body.stream .history,
+body.stream .rec-hint, body.stream .legend { display: none !important; }
+body.stream main { grid-column: 1; grid-row: 1; display: block; max-width: none; margin: 0; padding: 16px; overflow-y: auto; min-height: 0; }
+body.stream .mixer { grid-column: 2; grid-row: 1; max-width: none; margin: 0; padding: 16px 16px 16px 0; display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
+body.stream .layers { grid-template-columns: 1fr; gap: 6px; }
+body.stream .layer.pinned { order: -1; margin-bottom: 6px; }
+body.stream .layer:not(.pinned) > :not(.layer-top) { display: none; }
+body.stream .layer:not(.pinned) { padding: 6px 10px; cursor: pointer; }
+body.stream .layer:not(.pinned):hover { border-color: var(--muted); }
+body.stream .cam-spot {
+  display: grid; place-items: center; flex: none; aspect-ratio: 16 / 9; margin-top: auto;
+  position: sticky; bottom: 0; border: 1px dashed var(--line); border-radius: 12px;
+  background: var(--bg); color: var(--muted); font-size: 12px;
+}
+body.stream .layers { margin-bottom: 12px; }
+@media (max-width: 900px) {
+  body.stream { display: block; height: auto; overflow: visible; }
+  body.stream .mixer { padding: 0 12px 16px; }
+  body.stream .cam-spot { position: static; }
+}

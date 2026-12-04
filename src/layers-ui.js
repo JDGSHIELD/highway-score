@@ -52,6 +52,8 @@ export class LayerUI {
   constructor({ root, picker, mixer, save, onPick, onWire, onScan }) {
     Object.assign(this, { root, picker, mixer, save, onPick, onWire, onScan });
     this.open = new Set();
+    this.streaming = false;
+    try { this.pinned = localStorage.getItem('hs:pin') || null; } catch { this.pinned = null; }
     this.hist = new Map();
     this.notes = new Map();
     this.lastSample = 0;
@@ -67,7 +69,19 @@ export class LayerUI {
 
   add(layer) {
     this.layers.unshift(layer);
+    if (this.streaming) this.setPin(layer.id, false);
     this.commit();
+  }
+
+  // Stream mode shows one layer in full (the pinned one) and the rest as one-line rows.
+  setPin(id, rerender = true) {
+    this.pinned = id;
+    try { localStorage.setItem('hs:pin', id || ''); } catch { /* fine */ }
+    if (rerender) this.render();
+  }
+  setStreaming(on) {
+    this.streaming = on;
+    this.render();
   }
 
   /* ---------- picker ---------- */
@@ -113,6 +127,7 @@ export class LayerUI {
         <button class="ghost" data-starter>Or load a starter mix</button></div>`;
       return;
     }
+    if (this.streaming && !this.layers.some((l) => l.id === this.pinned)) this.setPin(this.layers[0].id, false);
     this.root.innerHTML = this.layers.map((l) => this.card(l)).join('');
   }
 
@@ -143,7 +158,7 @@ export class LayerUI {
         ${saved.length ? `<select data-k="load-sound" aria-label="Load a saved sound"><option value="">Load a sound…</option>${saved.map((x, i) => `<option value="${i}">${esc(x.name)}</option>`).join('')}</select>` : ''}
       </div>`;
     const sigHint = s.type === 'signal' ? `<details class="hint"><summary>What is this?</summary><p><b>Reads:</b> ${esc(SIGNALS[s.signal].hint)}</p><p><b>Used as:</b> ${esc(APPLY[s.apply].hint)}</p><p><i>The scope shows the signal’s shape right now (left to right is along the signal, not time).</i></p></details>` : '';
-    return `<article class="layer${l.on ? '' : ' off'}${pattern ? ' wide' : ''}" data-id="${l.id}" style="--sw:${swatchOf(l)}">
+    return `<article class="layer${l.on ? '' : ' off'}${pattern ? ' wide' : ''}${l.id === this.pinned ? ' pinned' : ''}" data-id="${l.id}" style="--sw:${swatchOf(l)}">
       <div class="layer-top">
         <button class="power" data-act="power" aria-pressed="${l.on}" aria-label="${l.on ? 'Turn off' : 'Turn on'} ${esc(l.name)}"></button>
         <span class="badge" style="background:${swatchOf(l)}"><i class="flash" data-flash="${l.id}"></i></span>
@@ -186,6 +201,7 @@ export class LayerUI {
     const act = e.target.closest('[data-act]')?.dataset.act;
     const fx = e.target.closest('[data-fx]')?.dataset.fx;
     if (act === 'power') { l.on = !l.on; return this.commit(); }
+    if (this.streaming && l.id !== this.pinned && !act && !fx) return this.setPin(l.id);
     if (act === 'remove') { this.mixer.layers = this.layers.filter((x) => x !== l); return this.commit(); }
     if (act === 'oct-' || act === 'oct+') { l.octave = Math.max(-2, Math.min(2, l.octave + (act === 'oct+' ? 1 : -1))); return this.commit(); }
     if (fx) { l.fx[fx].on = !l.fx[fx].on; return this.commit(); }

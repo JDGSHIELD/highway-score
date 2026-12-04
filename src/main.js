@@ -11,6 +11,7 @@ import { Monitors } from './monitors.js';
 import { LayerUI, swatchOf } from './layers-ui.js';
 import { cleanLayers, decodeMix } from './presets.js';
 import { PresetsUI } from './presets-ui.js';
+import { Recorder, recordingSupported, download } from './recorder.js';
 
 const $ = (id) => document.getElementById(id);
 const view = $('view');
@@ -931,6 +932,59 @@ $('drift').addEventListener('click', () => (state.mode === 'drift' ? goLive() : 
 $('live').addEventListener('click', goLive);
 $('camera').addEventListener('change', (e) => selectCamera(state.cameras.find((c) => c.id === e.target.value)));
 
+/* ---------- record what it plays, and a layout for streaming ---------- */
+
+const recorder = new Recorder(view);
+const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+let recTimer = 0;
+if (!recordingSupported()) {
+  $('rec').disabled = true;
+  $('rec-hint').textContent = 'This browser can’t record. Try Chrome, Edge or Safari 14.1+.';
+}
+$('rec').addEventListener('click', async () => {
+  const btn = $('rec');
+  if (recorder.recording) {
+    clearInterval(recTimer);
+    btn.setAttribute('aria-pressed', 'false');
+    btn.querySelector('span').textContent = 'Saving…';
+    const file = await recorder.stop();
+    btn.querySelector('span').textContent = 'Record';
+    $('rec-mode').disabled = false;
+    if (file) { download(file); notify(`Saved ${file.name}`); }
+    return;
+  }
+  if (!mixer.playing) {
+    $('listen').textContent = 'Starting…';
+    await mixer.start();
+    $('listen').textContent = 'Stop';
+  }
+  try {
+    recorder.start($('rec-mode').value);
+  } catch (err) {
+    notify(`Couldn’t start recording: ${err.message}`);
+    return;
+  }
+  btn.setAttribute('aria-pressed', 'true');
+  $('rec-mode').disabled = true;
+  const tick = () => { btn.querySelector('span').textContent = `Stop · ${fmtTime(recorder.elapsed())}`; };
+  tick();
+  recTimer = setInterval(tick, 500);
+});
+
+function setStream(on) {
+  document.body.classList.toggle('stream', on);
+  $('stream-btn').setAttribute('aria-pressed', String(on));
+  $('stream-btn').textContent = on ? 'Exit stream mode' : 'Stream mode';
+  ui.setStreaming(on);
+  const url = new URL(location.href);
+  if (on) url.searchParams.set('stream', '1'); else url.searchParams.delete('stream');
+  history.replaceState(null, '', url);
+}
+$('stream-btn').addEventListener('click', () => setStream(!document.body.classList.contains('stream')));
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && document.body.classList.contains('stream') && !e.target.closest('input, select, textarea')) setStream(false);
+});
+
 async function init() {
   buildSwatches();
   buildZoneSwatches();
@@ -940,6 +994,7 @@ async function init() {
   ui.renderPicker();
   ui.trackOpen();
   ui.render();
+  if (new URLSearchParams(location.search).has('stream')) setStream(true);
   setTool('pick');
   openSharedMix();
   requestAnimationFrame(frame);

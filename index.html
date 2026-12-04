@@ -32,6 +32,15 @@
             <label class="field tempo"><span>Tempo <b id="bpm-v">76</b></span><input id="bpm" type="range" min="40" max="160" value="76" /></label>
           </div>
         </div>
+        <div class="rec-bar" aria-label="Recording and streaming">
+          <button id="rec" class="rec" aria-pressed="false"><i></i><span>Record</span></button>
+          <select id="rec-mode" aria-label="What to record">
+            <option value="video">Picture + sound</option>
+            <option value="audio">Sound only</option>
+          </select>
+          <button id="stream-btn" class="ghost" aria-pressed="false">Stream mode</button>
+          <span class="rec-hint" id="rec-hint">Records straight from the mix, not the speakers.</span>
+        </div>
         <div class="tools" aria-label="Tools for the picture">
           <div class="segmented" role="group" aria-label="What touching the picture does">
             <button id="tool-pick" aria-pressed="false">Pick color</button>
@@ -95,6 +104,7 @@
       <div class="picker presets" id="presets" hidden></div>
       <div class="picker" id="picker" hidden></div>
       <div class="layers" id="layers"></div>
+      <div class="cam-spot" id="cam-spot" aria-hidden="true"><span>Your camera goes here</span></div>
     </section>
 
     <section class="about">

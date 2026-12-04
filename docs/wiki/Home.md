@@ -11,6 +11,7 @@ Live site: https://highway-score.vercel.app
 4. [Instruments, drums and effects](Instruments-drums-and-effects.md).
 5. [Rhythm and step patterns](Rhythm-and-patterns.md): beat counts, polyrhythms, locking traffic to the beat.
 6. [Saving and sharing](Saving-and-sharing.md): sounds, mixes, links and files.
+7. [Recording and streaming](Recording-and-streaming.md): record the mix straight to a file, and a fixed layout for OBS and live streams.
 
 ## Building it
 - [Developer guide](Developer-guide.md): architecture, the layer and mix formats, how to add a source or an instrument.
