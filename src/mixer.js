@@ -28,7 +28,7 @@ export const SOURCES = {
   wire: { label: 'A tripwire', hint: 'A string across the road: plucked whenever a vehicle crosses it.' },
   motion: { label: 'Motion', hint: 'Hits on the beat when the picture moves. Big changes hit hardest.' },
   light: { label: 'Light', hint: 'A held chord. Brighter picture, brighter sound.' },
-  signal: { label: 'A signal', hint: 'A scan line, the levels or the detail spectrum, used as a wave shape, an EQ or a volume.' },
+  signal: { label: 'A monitor', hint: 'The oscilloscope, waveform monitor, vectorscope or spectrum waterfall, used as a wave shape, a chord, an EQ or a volume.' },
   score: { label: 'The original piece', hint: 'The full Sierra score (weather, zones, pulse) as one layer.' },
 };
 
@@ -60,7 +60,7 @@ export function newLayer(source, extra = {}) {
     wire: { inst: 'harp', name: 'Tripwire' },
     motion: { inst: 'drums', name: 'Motion' },
     light: { inst: 'drone', name: 'Light' },
-    signal: { inst: 'drone', name: 'Signal', wave: 'picture' },
+    signal: { inst: 'drone', name: 'Oscilloscope', wave: 'picture' },
     score: { inst: 'none', name: 'Original piece' },
   }[source.type];
   return {
@@ -249,15 +249,23 @@ export class Mixer {
     const n = SCALES[this.scale].length;
     const base = 48 + 12 * l.octave + (info.shift || 0);
     const w = sig.wave;
-    if (l.source.signal === 'vector') {
-      if ((sig.strength ?? 1) < 0.04) return []; // a gray picture has no chord
-      return [...w.keys()].sort((a, b) => w[b] - w[a]).slice(0, 4).filter((k) => w[k] > 0.25)
-        .map((k) => this.degreeToMidi(Math.round((k / 12) * n) % n, base)).filter((m, i, a) => a.indexOf(m) === i);
-    }
+    if (l.source.signal === 'vector') return this.vectorChord(l).map((c) => c.midi).filter((m, i, a) => a.indexOf(m) === i);
     const peaks = [];
     for (let i = 1; i < w.length - 1; i++) if (w[i] >= w[i - 1] && w[i] > w[i + 1] && w[i] > 0.3) peaks.push(i);
     return peaks.sort((a, b) => w[b] - w[a]).slice(0, 3)
       .map((i) => this.degreeToMidi(Math.floor((i / w.length) * n * 2), base)).filter((m, i, a) => a.indexOf(m) === i);
+  }
+
+  // The vectorscope's chord: the strongest hues (up to 4), each with the note it plays,
+  // so the layer card can mark them on the wheel.
+  vectorChord(l) {
+    const sig = this.signalFor(l);
+    if (!sig || (sig.strength ?? 1) < 0.04) return []; // a gray picture has no chord
+    const n = SCALES[this.scale].length;
+    const base = 48 + 12 * l.octave + (instrumentInfo(l.inst).shift || 0);
+    const w = sig.wave;
+    return [...w.keys()].sort((a, b) => w[b] - w[a]).slice(0, 4).filter((k) => w[k] > 0.25)
+      .map((bin) => ({ bin, midi: this.degreeToMidi(Math.round((bin / 12) * n) % n, base) }));
   }
 
   update(inputs) {

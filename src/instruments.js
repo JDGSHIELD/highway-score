@@ -57,7 +57,7 @@ export const WAVES = [
   { id: 'fatsawtooth', label: 'Thick saw' },
   { id: 'fatsquare', label: 'Thick square' },
   { id: 'organ', label: 'Organ' },
-  { id: 'picture', label: 'From the picture' },
+  { id: 'picture', label: 'From the oscilloscope' },
 ];
 
 function oscFor(wave) {
