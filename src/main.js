@@ -12,6 +12,7 @@ import { LayerUI, swatchOf } from './layers-ui.js';
 import { cleanLayers, decodeMix } from './presets.js';
 import { PresetsUI } from './presets-ui.js';
 import { Recorder, recordingSupported, tabCaptureSupported, download } from './recorder.js';
+import { MediaIn } from './media-in.js';
 
 const $ = (id) => document.getElementById(id);
 const view = $('view');
@@ -983,37 +984,21 @@ $('rec').addEventListener('click', async () => {
 });
 
 /* camera bubble and mic */
-async function toggleCam() {
-  const vid = $('face-video');
-  if (vid.srcObject) {
-    vid.srcObject.getTracks().forEach((t) => t.stop());
-    vid.srcObject = null;
-    $('face').hidden = true;
-    $('cam-btn').setAttribute('aria-pressed', 'false');
-    return;
-  }
-  try {
-    vid.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
-    $('face').hidden = false;
-    $('cam-btn').setAttribute('aria-pressed', 'true');
-  } catch (err) { notify(`No camera: ${err.message}`); }
-}
-let micStream = null;
-async function toggleMic() {
-  if (micStream) {
-    micStream.getTracks().forEach((t) => t.stop());
-    micStream = null;
-  } else {
-    try {
-      micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-    } catch (err) { notify(`No microphone: ${err.message}`); }
-  }
-  recorder.setMic(micStream);
-  $('mic-btn').setAttribute('aria-pressed', String(!!micStream));
-  if (recorder.recording) notify('The mic change applies to your next recording.');
-}
-$('cam-btn').addEventListener('click', toggleCam);
-$('mic-btn').addEventListener('click', toggleMic);
+const recHintDefault = $('rec-hint').textContent;
+const media = new MediaIn({
+  video: $('face-video'), face: $('face'), camBtn: $('cam-btn'), micBtn: $('mic-btn'),
+  camSel: $('cam-dev'), micSel: $('mic-dev'), meter: $('mic-meter'),
+}, {
+  onMic: (stream) => {
+    recorder.setMic(stream);
+    if (recorder.recording) notify('The mic change applies to your next recording.');
+  },
+  onError: (msg) => {
+    $('rec-hint').textContent = msg || recHintDefault;
+    $('rec-hint').classList.toggle('warn', !!msg);
+    if (msg) notify(msg);
+  },
+});
 
 // Drag the face bubble anywhere.
 {

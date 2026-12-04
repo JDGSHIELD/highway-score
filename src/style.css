@@ -402,3 +402,12 @@ body.stream .frame { max-width: calc((100vh - 500px) * 16 / 9); margin: 0 auto; 
 body.stream .monitors { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
 body.stream .mon figcaption span, body.stream .mon-line, body.stream .mon-play { display: none; }
 body.stream .tool-hint { display: none; }
+
+/* Mic level, and device pickers */
+.mic-meter { display: inline-block; width: 90px; height: 10px; border-radius: 5px; background: var(--meter-bg); overflow: hidden; vertical-align: middle; }
+.mic-meter[hidden] { display: none; }
+.mic-meter i { display: block; height: 100%; width: 0; background: #3fae5d; transition: width 60ms linear; }
+.mic-meter i.hot { background: #e5484d; }
+.rec-bar #cam-dev, .rec-bar #mic-dev { width: auto; max-width: 180px; }
+.rec-hint.warn { color: #e5484d; font-weight: 600; flex-basis: 100%; }
+body.stream .rec-bar .rec-hint.warn { display: block !important; }
