@@ -11,7 +11,7 @@ import { Monitors } from './monitors.js';
 import { LayerUI, swatchOf } from './layers-ui.js';
 import { cleanLayers, decodeMix } from './presets.js';
 import { PresetsUI } from './presets-ui.js';
-import { Recorder, recordingSupported, download } from './recorder.js';
+import { Recorder, recordingSupported, tabCaptureSupported, download } from './recorder.js';
 
 const $ = (id) => document.getElementById(id);
 const view = $('view');
@@ -934,34 +934,45 @@ $('camera').addEventListener('change', (e) => selectCamera(state.cameras.find((c
 
 /* ---------- record what it plays, and a layout for streaming ---------- */
 
-const recorder = new Recorder(view);
+const recorder = new Recorder({ picture: view, face: $('face-video') });
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 let recTimer = 0;
 if (!recordingSupported()) {
   $('rec').disabled = true;
   $('rec-hint').textContent = 'This browser can’t record. Try Chrome, Edge or Safari 14.1+.';
 }
-$('rec').addEventListener('click', async () => {
+if (!tabCaptureSupported()) {
+  // Phones can't share a tab; the phone's own screen recorder does that job.
+  for (const o of $('rec-mode').querySelectorAll('[data-tab]')) o.remove();
+}
+
+async function stopRecording() {
+  if (!recorder.recording) return;
   const btn = $('rec');
-  if (recorder.recording) {
-    clearInterval(recTimer);
-    btn.setAttribute('aria-pressed', 'false');
-    btn.querySelector('span').textContent = 'Saving…';
-    const file = await recorder.stop();
-    btn.querySelector('span').textContent = 'Record';
-    $('rec-mode').disabled = false;
-    if (file) { download(file); notify(`Saved ${file.name}`); }
-    return;
-  }
+  clearInterval(recTimer);
+  btn.setAttribute('aria-pressed', 'false');
+  btn.querySelector('span').textContent = 'Saving…';
+  const file = await recorder.stop();
+  btn.querySelector('span').textContent = 'Record';
+  $('rec-mode').disabled = false;
+  if (file) { download(file); notify(`Saved ${file.name}`); }
+}
+recorder.onAutoStop = stopRecording; // "Stop sharing" in the browser bar ends the take
+
+$('rec').addEventListener('click', async () => {
+  if (recorder.recording) return stopRecording();
+  const btn = $('rec');
+  const mode = $('rec-mode').value;
+  if (mode === 'vertical' && !document.body.classList.contains('stream')) setStream(true);
   if (!mixer.playing) {
     $('listen').textContent = 'Starting…';
     await mixer.start();
     $('listen').textContent = 'Stop';
   }
   try {
-    recorder.start($('rec-mode').value);
+    await recorder.start(mode);
   } catch (err) {
-    notify(`Couldn’t start recording: ${err.message}`);
+    notify(err.name === 'NotAllowedError' ? 'Recording cancelled.' : `Couldn’t start recording: ${err.message}`);
     return;
   }
   btn.setAttribute('aria-pressed', 'true');
@@ -970,6 +981,59 @@ $('rec').addEventListener('click', async () => {
   tick();
   recTimer = setInterval(tick, 500);
 });
+
+/* camera bubble and mic */
+async function toggleCam() {
+  const vid = $('face-video');
+  if (vid.srcObject) {
+    vid.srcObject.getTracks().forEach((t) => t.stop());
+    vid.srcObject = null;
+    $('face').hidden = true;
+    $('cam-btn').setAttribute('aria-pressed', 'false');
+    return;
+  }
+  try {
+    vid.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    $('face').hidden = false;
+    $('cam-btn').setAttribute('aria-pressed', 'true');
+  } catch (err) { notify(`No camera: ${err.message}`); }
+}
+let micStream = null;
+async function toggleMic() {
+  if (micStream) {
+    micStream.getTracks().forEach((t) => t.stop());
+    micStream = null;
+  } else {
+    try {
+      micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    } catch (err) { notify(`No microphone: ${err.message}`); }
+  }
+  recorder.setMic(micStream);
+  $('mic-btn').setAttribute('aria-pressed', String(!!micStream));
+  if (recorder.recording) notify('The mic change applies to your next recording.');
+}
+$('cam-btn').addEventListener('click', toggleCam);
+$('mic-btn').addEventListener('click', toggleMic);
+
+// Drag the face bubble anywhere.
+{
+  const face = $('face');
+  let drag = null;
+  face.addEventListener('pointerdown', (e) => {
+    const r = face.getBoundingClientRect();
+    drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+    face.setPointerCapture(e.pointerId);
+  });
+  face.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const x = Math.min(innerWidth - face.offsetWidth, Math.max(0, e.clientX - drag.dx));
+    const y = Math.min(innerHeight - face.offsetHeight, Math.max(0, e.clientY - drag.dy));
+    Object.assign(face.style, { left: `${x}px`, top: `${y}px`, right: 'auto', bottom: 'auto' });
+  });
+  const end = () => { drag = null; };
+  face.addEventListener('pointerup', end);
+  face.addEventListener('pointercancel', end);
+}
 
 function setStream(on) {
   document.body.classList.toggle('stream', on);
