@@ -10,7 +10,7 @@ export const FW = 80, FH = 45;
 const SX = W / FW, SY = H / FH;
 const B = 6;        // block size
 const STRIDE = 4;   // blocks overlap so small boxes still get a few
-const R = 5;        // search ±5 px per frame (±20 px at full analysis size)
+const R = 5;        // search ±5 px per frame (±20 px at full analysis size); wider finds lookalikes
 const MIN_TEXTURE = 6;  // flat blocks (sky, road) can't show which way they moved
 
 const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
@@ -56,8 +56,6 @@ export class Flow {
     const prev = this.prev;
     const dt = Math.min(0.25, Math.max(0.01, (now - this.prevT) / 1000));
     this.prev = cur; this.prevT = now;
-    // Motion thresholds are in pixels per 1/30 s, so they mean the same at any frame rate.
-    const perFrame = 1 / (dt * 30);
 
     // Only measure blocks some box needs.
     const want = new Set();
@@ -77,26 +75,45 @@ export class Flow {
         if (!v.dx && !v.dy) return;
         moving++; sx += v.dx; sy += v.dy; mag += Math.hypot(v.dx, v.dy);
       });
-      // Velocity of the thing that moves (mean of the moving blocks), in px per 1/30 s.
-      const vx = moving ? (sx / moving) * perFrame : 0, vy = moving ? (sy / moving) * perFrame : 0;
+      // Speeds in box-sizes per second, so a setting means the same for a small box on a drum
+      // and a big one over a lane, and at any frame rate.
+      const size = Math.max(4, Math.max(b.x1 - b.x0, b.y1 - b.y0) / SX);
+      const vx = moving ? sx / moving / dt / size : 0, vy = moving ? sy / moving / dt / size : 0;
       const cover = n ? moving / n : 0;
-      // A car in a lane box covers only a few blocks, so coverage counts gently (square root).
-      const level = clamp(Math.sqrt(cover) * (mag / Math.max(moving, 1)) * perFrame / 1.2);
-      out.set(b.id, { level, vx, vy, cover, hit: this.detect(b, vx, vy, cover, now) });
+      // How much the pixels inside the box changed: rises the moment anything enters,
+      // textured or not (a white trailer has little texture for the arrows, but lots of change).
+      const x0 = Math.max(0, Math.floor(b.x0 / SX)), x1 = Math.min(FW, Math.ceil(b.x1 / SX));
+      const y0 = Math.max(0, Math.floor(b.y0 / SY)), y1 = Math.min(FH, Math.ceil(b.y1 / SY));
+      // The whole box getting brighter or darker together (auto exposure, a cloud) isn't
+      // something arriving, so the box's average shift is taken out first.
+      let shift = 0, en = 0;
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { shift += cur[y * FW + x] - prev[y * FW + x]; en++; }
+      shift = en ? shift / en : 0;
+      // Then: what percent of the box changed clearly. A share, not an average, so a small car
+      // in a big box still stands out against the shimmer.
+      let e = 0;
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (Math.abs(cur[y * FW + x] - prev[y * FW + x] - shift) > 10) e++;
+      const energy = en ? (e / en) * 100 : 0;
+      const level = clamp(Math.max(Math.sqrt(cover) * Math.hypot(vx, vy) / 1.5, energy / 15));
+      out.set(b.id, { level, vx, vy, cover, energy, hit: this.detect(b, vx, vy, energy, now) });
     }
     for (const id of this.state.keys()) if (!boxes.some((b) => b.id === id)) this.state.delete(id);
     return out;
   }
 
-  // A hit is an impact: fast movement that suddenly stops or reverses, or something
-  // starting to move after a quiet spell. A slow turnaround (a stick at the top of its
-  // swing) is not a hit.
-  detect(b, vx, vy, cover, now) {
+  // Hits, two ways:
+  //  - arrival: the change inside the box jumps well above its usual level (something drove
+  //    or swung into it). One hit per arrival; it re-arms when the box settles, or when a new
+  //    jump stacks on top (a second car right behind the first).
+  //  - impact: fast movement that suddenly stops or reverses (a stick on a drum). A slow
+  //    turnaround, like a stick at the top of its swing, is not a hit.
+  detect(b, vx, vy, energy, now) {
+    const sens = b.sens ?? 0.5;
     let s = this.state.get(b.id);
-    if (!s) { s = { xx: 0, yy: 0, xy: 0, ax: 0, ay: 1, p: [0, 0], cov: [0, 0], quietSince: now, lastHit: -1e9, floor: 0.3 }; this.state.set(b.id, s); }
+    if (!s) { s = { xx: 0, yy: 0, xy: 0, ax: 0, ay: 1, p: [0, 0], lastHit: -1e9, floor: 0.2, base: energy, prevE: energy, trough: energy, armed: true, calmStart: now, lastCalm: 0, frames: 0 }; this.state.set(b.id, s); }
+    s.frames++;
     const speed = Math.hypot(vx, vy);
-    // Main axis of recent movement, so up-down and side-to-side swings both reverse cleanly.
-    if (speed > 0.5) { s.xx += (vx * vx - s.xx) * 0.15; s.yy += (vy * vy - s.yy) * 0.15; s.xy += (vx * vy - s.xy) * 0.15; }
+    if (speed > 0.1) { s.xx += (vx * vx - s.xx) * 0.15; s.yy += (vy * vy - s.yy) * 0.15; s.xy += (vx * vy - s.xy) * 0.15; }
     const th = 0.5 * Math.atan2(2 * s.xy, s.xx - s.yy);
     // An axis has no front or back: keep it pointing the same way as last frame, or a steady
     // movement would look like it reversed.
@@ -104,28 +121,42 @@ export class Flow {
     if (ax * s.ax + ay * s.ay < 0) { ax = -ax; ay = -ay; }
     s.ax = ax; s.ay = ay;
     const p = vx * ax + vy * ay;
-    // Background jitter (compression, snow) sets a floor the hit has to clear.
     s.floor += (speed - s.floor) * (speed < s.floor ? 0.3 : 0.01);
-    const fast = Math.max(s.floor * 2.5, 3.2 - 2.4 * (b.sens ?? 0.5)); // sensitivity 0..1
+    const fast = Math.max(s.floor * 2.5, 4 - 3 * sens); // box-sizes per second
+
+    // The box's usual amount of change (compression shimmer, snow), learned while nothing arrives.
+    const minE = 2.5 - 2 * sens;              // percent of the box changing, above usual (1.5% default)
+    const on = s.base * 1.8 + minE, off = s.base * 1.3 + minE * 0.4;
+    let hit = null;
+    const ready = s.frames > 3 && now - s.lastHit > 120;
+    // Armed only once the box has been calm a moment: a stick pausing at the top of its swing
+    // isn't an arrival.
+    if (energy < s.base * 1.3 + minE * 0.4) { if (!s.calmStart) s.calmStart = now; s.armed = true; }
+    else if (s.calmStart) { s.lastCalm = now - s.calmStart; s.calmStart = 0; }
+    const calm = s.armed && (s.calmStart ? now - s.calmStart : s.lastCalm) > 250;
+    // In a steady stream the box never goes calm: a new arrival is the change climbing well above
+    // its low point since the last hit (the gap between two cars).
+    s.trough = Math.min(s.trough, energy);
+    const next = !s.armed && energy > s.trough * 2 + minE && now - s.lastHit > 400;
+    if (ready && energy > on && (calm || next)) {
+      hit = { strength: clamp((energy - s.base) / (minE * 5)), angle: speed > 0.1 ? Math.atan2(vy, vx) : Math.PI / 2 };
+      s.armed = false;
+      s.trough = energy;
+    }
+    if (energy < off) s.base += (energy - s.base) * 0.08; // learn "usual" only while calm
 
     const [p1, p2] = s.p;
     const peak = Math.max(Math.abs(p1), Math.abs(p2));
     const sign1 = Math.sign(p1 || p2);
-    let hit = null;
-    if (now - s.lastHit > 110) {
+    if (!hit && ready) {
       const reversed = peak > fast && Math.sign(p) === -sign1 && Math.abs(p) > fast * 0.3;
-      // Stopped, not left: the moving area didn't shrink away over the last frames.
-      const stopped = peak > fast && Math.abs(p) < peak * 0.3 && s.cov[0] >= s.cov[1] * 0.7;
-      const arrived = speed > fast && now - s.quietSince > 400 && s.quietSince > 0;
-      if (reversed || stopped || arrived) {
-        hit = { strength: clamp((arrived ? speed : peak) / (fast * 3)), angle: Math.atan2(sign1 * ay, sign1 * ax) };
-        if (arrived) hit.angle = Math.atan2(vy, vx);
-        s.lastHit = now;
-      }
+      // Stopped, not gone: it was moving into this frame (a car leaving is slow, so it rarely gets here).
+      const stopped = peak > fast && Math.abs(p) < peak * 0.3 && s.prevE > off;
+      if (reversed || stopped) hit = { strength: clamp(peak / (fast * 3)), angle: Math.atan2(sign1 * ay, sign1 * ax) };
     }
-    if (speed > fast * 0.5) s.quietSince = 0; else if (!s.quietSince) s.quietSince = now;
+    if (hit) s.lastHit = now;
     s.p = [p, p1];
-    s.cov = [cover, s.cov[0]];
+    s.prevE = energy;
     return hit;
   }
 }

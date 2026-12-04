@@ -40,6 +40,7 @@ const tracker = new Tracker();
 const flow = new Flow();
 const zm = new ZoneMap();
 tracker.zoneMap = zm.map;
+tracker.useZones = () => zm.custom;
 const FADE_MS = 4000;
 const DRIFT_MS = 20_000;
 const TRACK_MS = 100;

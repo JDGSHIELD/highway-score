@@ -7,10 +7,13 @@ const CELL = 2;                 // work on 2x2 pixel cells (160x90 grid)
 const GW = W / CELL;
 const GH = H / CELL;
 const DIFF = 24;                // how different from the background counts as "moving"
-const MIN_CELLS = 6;            // ignore specks (snowflakes, compression noise)
+// Ignore specks (snowflakes, compression noise). Far up the picture vehicles are tiny,
+// so the smallest size allowed shrinks toward the top.
+const minCells = (cy) => (cy < GH * 0.35 ? 2 : cy < GH * 0.6 ? 3 : 6);
 const MAX_MATCH = 26;           // px a vehicle may travel between looks
 const CONFIRM_AGE = 4;          // frames a blob must persist to count as a vehicle
-const MIN_TRAVEL = 10;          // px it must actually travel (swaying trees and signs don't)
+// px it must actually travel (swaying trees and signs don't); far away, less.
+const minTravel = (y) => (y < H * 0.35 ? 4 : y < H * 0.6 ? 7 : 10);
 const TRAIL = 40;               // positions kept for drawing each vehicle's trail
 const BANDS = 9;                // distance bands down the picture, for telling trucks from cars
 
@@ -75,8 +78,10 @@ export class Tracker {
     for (let i = 0; i < g.length; i++) {
       const cx = i % GW, cy = (i / GW) | 0;
       const p = cy * CELL * W + cx * CELL;
-      // Only the Road zone has vehicles (trees and snowbanks don't drive).
-      if (masked[p] || (this.zoneMap && this.zoneMap[p] !== ROAD)) continue;
+      // Vehicles can be anywhere but the caption. Once zones are painted for this camera,
+      // only the Road zone counts (trees and snowbanks don't drive). The rough default zones
+      // put the road's far end in the "sky", so they aren't used for this.
+      if (masked[p] || (this.zoneMap && this.useZones?.() && this.zoneMap[p] !== ROAD)) continue;
       const moving = Math.abs(g[i] - this.bg[i]) > DIFF;
       if (moving) { fg[i] = 1; fgCount++; }
       this.bg[i] += (g[i] - this.bg[i]) * (moving ? 0.004 : 0.05);
@@ -112,7 +117,7 @@ export class Tracker {
           seen[k] = 1; stack.push(k);
         }
       }
-      if (n < MIN_CELLS) continue;
+      if (n < minCells(sy / n)) continue;
       out.push({
         x: (sx / n) * CELL, y: (sy / n) * CELL,
         w: (x1 - x0 + 1) * CELL, h: (y1 - y0 + 1) * CELL,
@@ -153,7 +158,7 @@ export class Tracker {
       t.age++;
       t.speed = Math.hypot(t.vx, t.vy);
       const travel = Math.hypot(t.x - t.x0, t.y - t.y0);
-      if (!t.confirmed && t.age >= CONFIRM_AGE && travel > MIN_TRAVEL && travel > t.path * 0.7 && t.speed > 4) {
+      if (!t.confirmed && t.age >= CONFIRM_AGE && travel > minTravel(t.y) && travel > t.path * 0.7 && t.speed > 4) {
         t.confirmed = true;
         t.kind = this.kindOf(t);
         this.recent.push(now);
