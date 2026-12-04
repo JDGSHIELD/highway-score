@@ -1,3 +1,5 @@
+import { VoiceCleaner } from './voice.js';
+
 // Your camera and microphone: turning them on, choosing which device, a live mic meter,
 // and plain-language help when the browser or the computer blocks them.
 
@@ -34,16 +36,21 @@ async function listDevices(select, kind, currentId) {
 }
 
 export class MediaIn {
-  // els: { video, face, camBtn, micBtn, camSel, micSel, meter, hint }
+  // els: { video, face, camBtn, micBtn, cleanBtn, camSel, micSel, meter }
   constructor(els, { onMic, onError }) {
     Object.assign(this, els, { onMic, onError });
     this.cam = null;
-    this.mic = null;
+    this.mic = null; // what gets recorded (cleaned, if Clean voice is on)
+    this.raw = null; // the device stream itself
+    this.cleaner = new VoiceCleaner();
+    try { this.clean = localStorage.getItem('hs:clean-voice') !== '0'; } catch { this.clean = true; }
     this.touched = { cam: false, mic: false };
     this.camBtn.addEventListener('click', () => { this.touched.cam = true; return this.cam ? this.stopCam() : this.startCam(); });
     this.micBtn.addEventListener('click', () => { this.touched.mic = true; return this.mic ? this.stopMic() : this.startMic(); });
     this.camSel.addEventListener('change', () => this.startCam(this.camSel.value));
     this.micSel.addEventListener('change', () => this.startMic(this.micSel.value));
+    this.cleanBtn.setAttribute('aria-pressed', String(this.clean));
+    this.cleanBtn.addEventListener('click', () => this.setClean(!this.clean));
   }
 
   // Before a take: turn on whatever the person hasn't deliberately switched off.
@@ -83,14 +90,31 @@ export class MediaIn {
     this.camBtn.setAttribute('aria-pressed', 'false');
   }
 
+  setClean(on) {
+    this.clean = on;
+    try { localStorage.setItem('hs:clean-voice', on ? '1' : '0'); } catch { /* fine */ }
+    this.cleanBtn.setAttribute('aria-pressed', String(on));
+    if (this.mic) this.startMic(this.micSel.value || undefined);
+  }
+
   async startMic(deviceId) {
     this.stopMic(true);
     try {
-      this.mic = await navigator.mediaDevices.getUserMedia({
-        audio: { ...(deviceId ? { deviceId: { exact: deviceId } } : {}), echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      // With Clean voice on, our own chain does the noise removal and levelling better
+      // than the browser's, whose auto-gain pumps and whose suppressor sounds watery.
+      this.raw = await navigator.mediaDevices.getUserMedia({
+        audio: { ...(deviceId ? { deviceId: { exact: deviceId } } : {}), echoCancellation: true, noiseSuppression: !this.clean, autoGainControl: !this.clean, channelCount: 1 },
       });
+      this.mic = this.raw;
+      if (this.clean) {
+        try { this.mic = await this.cleaner.process(this.raw); } catch (err) {
+          this.onError(`Voice cleanup couldn’t start (${err.message}); recording the plain mic.`);
+          this.mic = this.raw;
+        }
+      }
     } catch (err) {
       this.mic = null;
+      this.raw = null;
       this.micBtn.setAttribute('aria-pressed', 'false');
       this.onMic(null);
       return this.onError(explain(err, 'microphone'));
@@ -99,12 +123,14 @@ export class MediaIn {
     this.onError('');
     this.onMic(this.mic);
     this.startMeter();
-    const id = this.mic.getAudioTracks()[0]?.getSettings().deviceId;
+    const id = this.raw.getAudioTracks()[0]?.getSettings().deviceId;
     await listDevices(this.micSel, 'audioinput', id);
   }
 
   stopMic(keepUi = false) {
-    this.mic?.getTracks().forEach((t) => t.stop());
+    this.raw?.getTracks().forEach((t) => t.stop());
+    this.raw = null;
+    this.cleaner.stop();
     this.mic = null;
     this.stopMeter();
     if (keepUi) return;

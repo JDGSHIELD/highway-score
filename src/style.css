@@ -394,7 +394,7 @@ body.stream .layers { margin-bottom: 12px; }
 }
 .face[hidden] { display: none; }
 .face video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); pointer-events: none; }
-.rec-bar #cam-btn[aria-pressed="true"], .rec-bar #mic-btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.rec-bar #cam-btn[aria-pressed="true"], .rec-bar #mic-btn[aria-pressed="true"], .rec-bar #clean-btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .rec-bar select { max-width: 100%; }
 
 /* Stream mode keeps the monitors, compact, under the picture. */

@@ -989,7 +989,7 @@ $('rec').addEventListener('click', async () => {
 const recHintDefault = $('rec-hint').textContent;
 const media = new MediaIn({
   video: $('face-video'), face: $('face'), camBtn: $('cam-btn'), micBtn: $('mic-btn'),
-  camSel: $('cam-dev'), micSel: $('mic-dev'), meter: $('mic-meter'),
+  camSel: $('cam-dev'), micSel: $('mic-dev'), meter: $('mic-meter'), cleanBtn: $('clean-btn'),
 }, {
   onMic: (stream) => {
     recorder.setMic(stream);

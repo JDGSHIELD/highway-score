@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@sapphi-red/web-noise-suppressor": "0.4.2",
     "hls.js": "1.6.19",
     "tone": "15.1.22"
   },
