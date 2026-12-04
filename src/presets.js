@@ -31,6 +31,10 @@ function cleanSource(s) {
   }
   if (t === 'zone') return { type: t, zone: int(s.zone, 1, 4, 1) };
   if (t === 'wire') return { type: t, x0: num(s.x0, 0, W, 0), y0: num(s.y0, 0, H, 0), x1: num(s.x1, 0, W, W), y1: num(s.y1, 0, H, H), degree: int(s.degree, 0, 15, 0) };
+  if (t === 'motion') {
+    const b = s.box && typeof s.box === 'object' ? { x0: num(s.box.x0, 0, W, 0), y0: num(s.box.y0, 0, H, 0), x1: num(s.box.x1, 0, W, W), y1: num(s.box.y1, 0, H, H) } : null;
+    return { type: t, mode: oneOf(s.mode, ['hits', 'beat'], 'beat'), sens: num(s.sens, 0, 1, 0.5), ...(b && b.x1 > b.x0 && b.y1 > b.y0 ? { box: b } : {}) };
+  }
   if (t === 'signal') return { type: t, signal: oneOf(s.signal, Object.keys(SIGNALS), 'scan'), apply: oneOf(s.apply, Object.keys(APPLY), 'shape'), y: num(s.y, 0.02, 0.98, 0.6) };
   return { type: t };
 }
