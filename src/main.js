@@ -753,6 +753,8 @@ const monitors = new Monitors($('monitors'), (mon, y) => {
   if (input) input.value = String(y);
   saveLayers();
 });
+// Monitor layers draw these same pictures on their cards.
+ui.monitors = monitors;
 
 // One scan line, not two: the oscilloscope shows (and its Line slider moves) the scan line
 // of the layer you last touched, or the first layer that reads one.
@@ -800,7 +802,7 @@ function drawScans() {
       viewCtx.stroke();
     }
     viewCtx.fillStyle = '#fff';
-    viewCtx.fillText(`scan · ${l.name}`, 8, py - 62);
+    viewCtx.fillText(`oscilloscope · ${l.name}`, 8, py - 62);
   }
   viewCtx.restore();
 }

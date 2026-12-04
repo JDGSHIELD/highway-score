@@ -204,6 +204,7 @@ footer a { color: inherit; }
 
 .layer { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--panel); transition: opacity .2s, border-color .15s, box-shadow .15s; }
 .layer.sounding { border-color: var(--sw); box-shadow: 0 0 0 1px var(--sw); }
+.scope.monitor { height: 112px; }
 .scope { display: block; width: 100%; height: 64px; margin-top: 8px; border-radius: 6px; background: var(--meter-bg); color: var(--ink); }
 .empty-state { grid-column: 1 / -1; }
 .layer.off { opacity: 0.55; }
@@ -243,6 +244,7 @@ footer a { color: inherit; }
   .layer-top .badge { display: none; }
   .layer-name em { display: none; }
   .scope { height: 48px; }
+  .scope.monitor { height: 90px; }
   .layer-row { grid-template-columns: 1fr; gap: 4px; }
   .chip { padding: 2px 8px; font-size: 12px; min-height: 26px; }
   .fx-amts, .more { grid-template-columns: 1fr; }

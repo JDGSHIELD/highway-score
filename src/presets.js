@@ -204,17 +204,17 @@ export const EXAMPLES = [
     format: FORMAT, version: VERSION, name: 'Airport ambient',
     globals: { root: 2, scale: 'Lydian', bpm: 60 }, camera: null,
     layers: [
-      L({ type: 'signal', signal: 'vector', apply: 'chord', y: 0.6 }, { name: 'Color wheel', inst: 'pad', vol: 0.5, fx: fx(['reverb']) }),
+      L({ type: 'signal', signal: 'vector', apply: 'chord', y: 0.6 }, { name: 'Vectorscope', inst: 'pad', vol: 0.5, fx: fx(['reverb']) }),
       L({ type: 'light' }, { name: 'Light', inst: 'drone', vol: 0.45, fx: fx(['reverb']) }),
       L({ type: 'vehicles' }, { name: 'Vehicles', inst: 'piano', vol: 0.6, chance: 0.5, fx: fx(['echo', 'reverb']) }),
-      L({ type: 'signal', signal: 'levels', apply: 'eq', y: 0.6 }, { name: 'Levels EQ', inst: 'none', vol: 0.4, fx: fx() }),
+      L({ type: 'signal', signal: 'levels', apply: 'eq', y: 0.6 }, { name: 'Waveform monitor', inst: 'none', vol: 0.4, fx: fx() }),
     ],
   },
   {
     format: FORMAT, version: VERSION, name: 'Polyrhythm glass',
     globals: { root: 4, scale: 'Whole tone', bpm: 84 }, camera: null,
     layers: [
-      L({ type: 'signal', signal: 'detail', apply: 'chord', y: 0.6 }, { name: 'Detail', inst: 'glass', vol: 0.5, rhythm: 'pattern', steps: 5, pattern: [1, 0, 1, 0, 0], fx: fx(['echo', 'reverb']) }),
+      L({ type: 'signal', signal: 'detail', apply: 'chord', y: 0.6 }, { name: 'Spectrum waterfall', inst: 'glass', vol: 0.5, rhythm: 'pattern', steps: 5, pattern: [1, 0, 1, 0, 0], fx: fx(['echo', 'reverb']) }),
       L({ type: 'motion' }, { name: 'Metal', inst: 'metal', vol: 0.5, rhythm: 'pattern', steps: 7, pattern: [1, 0, 0, 1, 0, 1, 0], fx: fx(['reverb']) }),
       L({ type: 'motion' }, { name: 'Rim', inst: 'rim', vol: 0.5, rhythm: 'pattern', steps: 4, pattern: [0, 0, 1, 0], fx: fx() }),
       L({ type: 'light' }, { name: 'Light', inst: 'strings', vol: 0.35, fx: fx(['reverb', 'filter']) }),
