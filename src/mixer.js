@@ -83,6 +83,11 @@ export function newLayer(source, extra = {}) {
   };
 }
 
+// A copy of a layer with every setting (source, sound, pattern, effects) but its own id.
+export function copyLayer(l, extra = {}) {
+  return { ...structuredClone(l), id: `L${nextId++}`, ...extra };
+}
+
 export class Mixer {
   constructor() {
     this.layers = [];

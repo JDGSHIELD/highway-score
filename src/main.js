@@ -71,6 +71,7 @@ const state = {
   wireDraft: null,
   boxDraft: null,     // a motion box being drawn
   boxFor: null,       // the motion layer whose box is being redrawn (null: a new layer)
+  wireFor: null,      // the tripwire whose line is being redrawn (null: a new tripwire)
   lastFlow: 0,
   motionGlow: new Map(),
   lastPos: new Map(), // track id -> last position, for tripwire crossings
@@ -341,7 +342,10 @@ const endStroke = () => {
   if (state.wireDraft) {
     const w = state.wireDraft;
     state.wireDraft = null;
-    if (Math.hypot(w.x1 - w.x0, w.y1 - w.y0) > 10) addWire(w);
+    if (Math.hypot(w.x1 - w.x0, w.y1 - w.y0) > 10) {
+      const l = state.wireFor && mixer.layers.find((x) => x.id === state.wireFor);
+      if (l) { Object.assign(l.source, w); ui.commit(); setTool('pick'); } else addWire(w);
+    }
     return;
   }
   if (state.boxDraft) {
@@ -378,6 +382,7 @@ function setTool(tool) {
   $('tool-hint').textContent = TOOL_HINTS[tool];
   view.style.cursor = tool === 'pick' ? 'copy' : 'crosshair';
   if (tool !== 'box') state.boxFor = null;
+  if (tool !== 'wire') state.wireFor = null;
 }
 
 function buildZoneSwatches() {
@@ -645,7 +650,11 @@ mixer.layers = loadLayers();
 const ui = new LayerUI({
   root: $('layers'), picker: $('picker'), mixer, save: saveLayers,
   onPick: () => setTool('pick'),
-  onWire: () => setTool('wire'),
+  onWire: (l) => {
+    setTool('wire');
+    state.wireFor = l?.id ?? null;
+    if (l) $('tool-hint').textContent = `Drag a new line for ${l.name}. Esc keeps it where it is.`;
+  },
   onMotion: (l) => { setTool('box'); state.boxFor = l?.id ?? null; },
   onScan: (l, y) => { linkedScan = l.id; monitors.setScanY(y); },
 });
@@ -789,6 +798,7 @@ function finishBox(d) {
 }
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && state.tool === 'box') { state.boxDraft = null; setTool('pick'); }
+  if (e.key === 'Escape' && state.wireFor) { state.wireDraft = null; setTool('pick'); }
 });
 
 function drawMotion(now) {

@@ -2,7 +2,7 @@
 import { INSTRUMENTS, WAVES, instrumentInfo } from './instruments.js';
 import { SIGNALS, SIGNAL_LABELS, APPLY, BEST } from './signals.js';
 import { MW, MH, SCOPE_ACTIVE, vecBinPoint } from './monitors.js';
-import { SOURCES, FX, SCALES, NOTE_NAMES, RHYTHMIC, STEP_COUNTS, defaultPattern, newLayer, motionHits } from './mixer.js';
+import { SOURCES, FX, SCALES, NOTE_NAMES, RHYTHMIC, STEP_COUNTS, defaultPattern, newLayer, copyLayer, motionHits } from './mixer.js';
 import { ZONES } from './zones.js';
 import { sounds, soundOf, applySound } from './presets.js';
 
@@ -71,6 +71,21 @@ export class LayerUI {
     this.layers.unshift(layer);
     if (this.streaming) this.setPin(layer.id, false);
     this.commit();
+  }
+
+  // Same settings, placed right under the original. A tripwire or motion box copy
+  // then asks for its own line or box (Esc keeps it where the original is).
+  duplicate(l) {
+    const count = (t) => this.layers.filter((x) => x.source.type === t).length + 1;
+    const name = l.source.type === 'wire' ? `Tripwire ${count('wire')}`
+      : l.source.type === 'motion' ? `Motion ${count('motion')}` : `${l.name} copy`;
+    const c = copyLayer(l, { name });
+    this.layers.splice(this.layers.indexOf(l) + 1, 0, c);
+    if (this.open.has(l.id)) this.open.add(c.id);
+    if (this.streaming) this.setPin(c.id, false);
+    this.commit();
+    if (c.source.type === 'wire') this.onWire(c);
+    else if (c.source.type === 'motion') this.onMotion(c);
   }
 
   // Stream mode shows one layer in full (the pinned one) and the rest as one-line rows.
@@ -164,9 +179,10 @@ export class LayerUI {
         <button class="power" data-act="power" aria-pressed="${l.on}" aria-label="${l.on ? 'Turn off' : 'Turn on'} ${esc(l.name)}"></button>
         <span class="badge" style="background:${swatchOf(l)}"><i class="flash" data-flash="${l.id}"></i></span>
         <div class="layer-name" title="${esc(describe(l, this.mixer))}"><strong>${esc(l.name)}</strong><em>${esc(describe(l, this.mixer))}</em></div>
-        <button class="icon" data-act="remove" aria-label="Remove ${esc(l.name)}">✕</button>
+        <span class="layer-acts"><button class="icon" data-act="copy" title="Duplicate" aria-label="Duplicate ${esc(l.name)}">⧉</button><button class="icon" data-act="remove" title="Remove" aria-label="Remove ${esc(l.name)}">✕</button></span>
       </div>
       <canvas class="scope${s.type === 'signal' ? ' monitor' : ''}" data-scope="${l.id}" aria-hidden="true"></canvas>
+      ${s.type === 'wire' ? `<div class="layer-row"><span></span><button class="ghost" data-act="line">Redraw line</button></div>` : ''}
       ${s.type === 'motion' ? `<div class="layer-row">
         <label class="mini">Plays<select data-k="mode"><option value="hits"${s.mode === 'hits' ? ' selected' : ''}>When it hits</option><option value="beat"${s.mode === 'hits' ? '' : ' selected'}>On the beat</option></select></label>
         <button class="ghost" data-act="box">${s.box ? 'Redraw box' : 'Draw a box'}</button>
@@ -208,6 +224,8 @@ export class LayerUI {
     const fx = e.target.closest('[data-fx]')?.dataset.fx;
     if (act === 'power') { l.on = !l.on; return this.commit(); }
     if (act === 'box') return this.onMotion(l);
+    if (act === 'line') return this.onWire(l);
+    if (act === 'copy') return this.duplicate(l);
     if (this.streaming && l.id !== this.pinned && !act && !fx) return this.setPin(l.id);
     if (act === 'remove') { this.mixer.layers = this.layers.filter((x) => x !== l); return this.commit(); }
     if (act === 'oct-' || act === 'oct+') { l.octave = Math.max(-2, Math.min(2, l.octave + (act === 'oct+' ? 1 : -1))); return this.commit(); }
