@@ -222,6 +222,7 @@ footer a { color: inherit; }
 .layer-name { display: grid; line-height: 1.25; }
 .layer-name strong { font-size: 14px; }
 .layer-name em { font-style: normal; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.layer-acts { display: flex; }
 .icon { background: none; border: 0; color: var(--muted); width: 32px; height: 32px; border-radius: 6px; }
 .layer-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: center; margin-top: 8px; }
 .layer-row select { padding: 6px 8px; }

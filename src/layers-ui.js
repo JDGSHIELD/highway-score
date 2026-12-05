@@ -1,7 +1,7 @@
 // The layer list: each card is one sound you can switch on and off and shape.
 import { INSTRUMENTS, WAVES, instrumentInfo } from './instruments.js';
 import { SIGNALS, APPLY, BEST } from './signals.js';
-import { SOURCES, FX, SCALES, NOTE_NAMES, RHYTHMIC, STEP_COUNTS, defaultPattern, newLayer } from './mixer.js';
+import { SOURCES, FX, SCALES, NOTE_NAMES, RHYTHMIC, STEP_COUNTS, defaultPattern, newLayer, copyLayer } from './mixer.js';
 import { ZONES } from './zones.js';
 import { sounds, soundOf, applySound } from './presets.js';
 
@@ -68,6 +68,19 @@ export class LayerUI {
   add(layer) {
     this.layers.unshift(layer);
     this.commit();
+  }
+
+  // Same settings, placed right under the original. A tripwire copy then asks
+  // for its own line (Esc keeps it where the original is).
+  duplicate(l) {
+    const count = (t) => this.layers.filter((x) => x.source.type === t).length + 1;
+    const name = l.source.type === 'wire' ? `Tripwire ${count('wire')}`
+      : `${l.name} copy`;
+    const c = copyLayer(l, { name });
+    this.layers.splice(this.layers.indexOf(l) + 1, 0, c);
+    if (this.open.has(l.id)) this.open.add(c.id);
+    this.commit();
+    if (c.source.type === 'wire') this.onWire(c);
   }
 
   /* ---------- picker ---------- */
@@ -148,9 +161,10 @@ export class LayerUI {
         <button class="power" data-act="power" aria-pressed="${l.on}" aria-label="${l.on ? 'Turn off' : 'Turn on'} ${esc(l.name)}"></button>
         <span class="badge" style="background:${swatchOf(l)}"><i class="flash" data-flash="${l.id}"></i></span>
         <div class="layer-name" title="${esc(describe(l, this.mixer))}"><strong>${esc(l.name)}</strong><em>${esc(describe(l, this.mixer))}</em></div>
-        <button class="icon" data-act="remove" aria-label="Remove ${esc(l.name)}">✕</button>
+        <span class="layer-acts"><button class="icon" data-act="copy" title="Duplicate" aria-label="Duplicate ${esc(l.name)}">⧉</button><button class="icon" data-act="remove" title="Remove" aria-label="Remove ${esc(l.name)}">✕</button></span>
       </div>
       <canvas class="scope" data-scope="${l.id}" aria-hidden="true"></canvas>
+      ${s.type === 'wire' ? `<div class="layer-row"><span></span><button class="ghost" data-act="line">Redraw line</button></div>` : ''}
       ${s.type === 'signal' ? `<div class="layer-row">
         <label class="mini">Reads<select data-k="signal">${Object.entries(SIGNALS).map(([k, v]) => `<option value="${k}"${k === s.signal ? ' selected' : ''}>${esc(v.label)}</option>`).join('')}</select></label>
         <label class="mini">Used as<select data-k="apply">${applyOptions(s)}</select></label>
@@ -186,6 +200,8 @@ export class LayerUI {
     const act = e.target.closest('[data-act]')?.dataset.act;
     const fx = e.target.closest('[data-fx]')?.dataset.fx;
     if (act === 'power') { l.on = !l.on; return this.commit(); }
+    if (act === 'line') return this.onWire(l);
+    if (act === 'copy') return this.duplicate(l);
     if (act === 'remove') { this.mixer.layers = this.layers.filter((x) => x !== l); return this.commit(); }
     if (act === 'oct-' || act === 'oct+') { l.octave = Math.max(-2, Math.min(2, l.octave + (act === 'oct+' ? 1 : -1))); return this.commit(); }
     if (fx) { l.fx[fx].on = !l.fx[fx].on; return this.commit(); }

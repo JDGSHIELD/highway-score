@@ -67,6 +67,7 @@ const state = {
   glow: ZONES.map(() => -Infinity),
   tool: 'pick',      // pick | wire | paint | zones
   wireDraft: null,
+  wireFor: null,      // the tripwire whose line is being redrawn (null: a new tripwire)
   lastPos: new Map(), // track id -> last position, for tripwire crossings
   wireGlow: new Map(),
   lastPalette: 0,
@@ -332,7 +333,10 @@ const endStroke = () => {
   if (state.wireDraft) {
     const w = state.wireDraft;
     state.wireDraft = null;
-    if (Math.hypot(w.x1 - w.x0, w.y1 - w.y0) > 10) addWire(w);
+    if (Math.hypot(w.x1 - w.x0, w.y1 - w.y0) > 10) {
+      const l = state.wireFor && mixer.layers.find((x) => x.id === state.wireFor);
+      if (l) { Object.assign(l.source, w); ui.commit(); setTool('pick'); } else addWire(w);
+    }
     return;
   }
   if (brush.down && state.tool === 'zones') zm.save();
@@ -361,6 +365,7 @@ function setTool(tool) {
   $('clear-wires').hidden = tool !== 'wire';
   $('tool-hint').textContent = TOOL_HINTS[tool];
   view.style.cursor = tool === 'pick' ? 'copy' : 'crosshair';
+  if (tool !== 'wire') state.wireFor = null;
 }
 
 function buildZoneSwatches() {
@@ -603,8 +608,15 @@ mixer.layers = loadLayers();
 const ui = new LayerUI({
   root: $('layers'), picker: $('picker'), mixer, save: saveLayers,
   onPick: () => setTool('pick'),
-  onWire: () => setTool('wire'),
+  onWire: (l) => {
+    setTool('wire');
+    state.wireFor = l?.id ?? null;
+    if (l) $('tool-hint').textContent = `Drag a new line for ${l.name}. Esc keeps it where it is.`;
+  },
   onScan: (l, y) => { linkedScan = l.id; monitors.setScanY(y); },
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && state.wireFor) { state.wireDraft = null; setTool('pick'); }
 });
 $('add-layer').addEventListener('click', () => { $('presets').hidden = true; $('picker').hidden = !$('picker').hidden; });
 
