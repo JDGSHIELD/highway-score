@@ -86,3 +86,7 @@ There's no server: the Caltrans camera list, photos and HLS video streams all al
 Video and images courtesy of Caltrans CWWP2.
 
 
+
+## License
+
+Code: MIT (see `LICENSE`). Instrument samples in `public/samples/`: CC-BY 3.0 (see `public/samples/CREDITS.md`).
