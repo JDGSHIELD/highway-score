@@ -12,6 +12,7 @@ import { Monitors } from './monitors.js';
 import { LayerUI, swatchOf } from './layers-ui.js';
 import { cleanLayers, decodeMix } from './presets.js';
 import { PresetsUI } from './presets-ui.js';
+import { Tour } from './tour.js';
 
 // Initialize Vercel Web Analytics
 inject();
@@ -931,6 +932,13 @@ $('listen').addEventListener('click', async () => {
     $('listen').textContent = 'Stop';
   }
 });
+const fillIfEmpty = () => { if (!ui.layers.length) ui.starter(); };
+const tour = new Tour({
+  fill: fillIfEmpty,
+  play: () => { fillIfEmpty(); if (!mixer.playing) $('listen').click(); },
+  isPlaying: () => mixer.playing,
+});
+$('tour-again').addEventListener('click', () => tour.start());
 $('drift').addEventListener('click', () => (state.mode === 'drift' ? goLive() : startDrift()));
 $('live').addEventListener('click', goLive);
 $('camera').addEventListener('change', (e) => selectCamera(state.cameras.find((c) => c.id === e.target.value)));
@@ -947,6 +955,7 @@ async function init() {
   setTool('pick');
   openSharedMix();
   requestAnimationFrame(frame);
+  tour.maybeStart();
   $('listen').disabled = false; // layers can play from any source, including your own video
   try {
     state.cameras = await loadCameras();
