@@ -411,14 +411,13 @@ body.stream .layers { margin-bottom: 12px; }
   body.stream .cam-spot { position: static; }
 }
 
-/* Your camera, as a bubble you can drag. */
+/* Your camera, as a strip under the record bar: the same strip that runs along the bottom of a vertical take. */
 .face {
-  position: fixed; right: 24px; bottom: 24px; z-index: 50; width: 200px; height: 200px;
-  border-radius: 50%; overflow: hidden; border: 4px solid var(--accent); background: #000;
-  cursor: grab; touch-action: none; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  margin-top: 10px; width: 100%; max-width: 640px; aspect-ratio: 1080 / 420;
+  border-radius: 10px; overflow: hidden; border: 1px solid var(--line); background: #000;
 }
 .face[hidden] { display: none; }
-.face video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); pointer-events: none; }
+.face video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); pointer-events: none; display: block; }
 .rec-bar #cam-btn[aria-pressed="true"], .rec-bar #mic-btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .rec-bar select { max-width: 100%; }
 

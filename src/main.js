@@ -17,6 +17,7 @@ import { Tour } from './tour.js';
 
 // Initialize Vercel Web Analytics
 inject();
+import { INSTRUMENTS } from './instruments.js';
 import { Recorder, recordingSupported, tabCaptureSupported, download } from './recorder.js';
 import { MediaIn } from './media-in.js';
 import { VoiceUI } from './voice-ui.js';
@@ -1093,7 +1094,13 @@ $('camera').addEventListener('change', (e) => selectCamera(state.cameras.find((c
 
 /* ---------- record what it plays, and a layout for streaming ---------- */
 
-const recorder = new Recorder({ picture: view, face: $('face-video') });
+const recorder = new Recorder({
+  picture: view, face: $('face-video'),
+  layers: () => mixer.layers,
+  title: () => $('camera').selectedOptions[0]?.textContent?.trim() || '',
+  swatch: swatchOf,
+  instLabel: (l) => INSTRUMENTS.find((i) => i.id === l.inst)?.label || '',
+});
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 let recTimer = 0;
 if (!recordingSupported()) {
@@ -1122,7 +1129,6 @@ $('rec').addEventListener('click', async () => {
   if (recorder.recording) return stopRecording();
   const btn = $('rec');
   const mode = $('rec-mode').value;
-  if (mode === 'vertical' && !document.body.classList.contains('stream')) setStream(true);
   if (mode === 'vertical' || mode === 'tab') await media.ensureForTake();
   if (!mixer.layers.some((l) => l.on)) notify('No layers are on yet, so the take will be silent. Add a layer or load a starter mix.');
   if (!mixer.playing) {
@@ -1178,25 +1184,7 @@ $('voice-btn').addEventListener('click', () => {
   }, 500);
 }
 
-// Drag the face bubble anywhere.
-{
-  const face = $('face');
-  let drag = null;
-  face.addEventListener('pointerdown', (e) => {
-    const r = face.getBoundingClientRect();
-    drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
-    face.setPointerCapture(e.pointerId);
-  });
-  face.addEventListener('pointermove', (e) => {
-    if (!drag) return;
-    const x = Math.min(innerWidth - face.offsetWidth, Math.max(0, e.clientX - drag.dx));
-    const y = Math.min(innerHeight - face.offsetHeight, Math.max(0, e.clientY - drag.dy));
-    Object.assign(face.style, { left: `${x}px`, top: `${y}px`, right: 'auto', bottom: 'auto' });
-  });
-  const end = () => { drag = null; };
-  face.addEventListener('pointerup', end);
-  face.addEventListener('pointercancel', end);
-}
+// Your camera shows as a strip under the record bar (and along the bottom of a vertical take).
 
 function setStream(on) {
   document.body.classList.toggle('stream', on);

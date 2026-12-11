@@ -35,7 +35,7 @@
         <div class="rec-bar" aria-label="Recording and streaming">
           <button id="rec" class="rec" aria-pressed="false"><i></i><span>Record</span></button>
           <select id="rec-mode" aria-label="What to record">
-            <option value="vertical" data-tab>Vertical for TikTok (picture, monitors, layer, face)</option>
+            <option value="vertical">Vertical for TikTok (live feed, tools, your camera)</option>
             <option value="tab" data-tab>Whole page as you see it</option>
             <option value="picture">Picture only</option>
             <option value="audio">Sound only</option>
@@ -49,6 +49,7 @@
           <button id="stream-btn" class="ghost" aria-pressed="false">Stream mode</button>
           <span class="rec-hint" id="rec-hint">The mix is recorded straight from the app, not the speakers. Use headphones when the mic is on.</span>
         </div>
+        <div class="face" id="face" hidden><video id="face-video" muted playsinline autoplay></video></div>
         <div class="voice-panel" id="voice-panel" hidden aria-label="Voice settings"></div>
         <div class="tools" aria-label="Tools for the picture">
           <div class="segmented" role="group" aria-label="What touching the picture does">
@@ -139,7 +140,6 @@
     </section>
     <footer>Images: <a href="https://cwwp2.dot.ca.gov/" target="_blank" rel="noopener">Caltrans CWWP2</a>, District 3.</footer>
 
-    <div class="face" id="face" hidden><video id="face-video" muted playsinline autoplay></video></div>
  <div class="toast" id="toast" role="status" hidden></div>
     <script type="module" src="/src/main.js"></script>
   </body>
