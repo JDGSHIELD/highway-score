@@ -35,7 +35,7 @@ export function swatchOf(l) {
   return { vehicles: '#e9e4d8', wire: '#f0b429', motion: '#c86bfa', light: '#fff3c4', score: '#7fb3b0', signal: '#7cc4ff' }[s.type];
 }
 
-function describe(l, mixer) {
+export function describe(l, mixer) {
   const s = l.source;
   if (s.type === 'color') return `Listens for this color · ${pct(s.tol)} tolerance`;
   if (s.type === 'zone') return `Listens to the ${ZONES[s.zone - 1].name.toLowerCase()} on the pulse`;

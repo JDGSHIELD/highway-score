@@ -7,6 +7,9 @@
 //   'picture'  — just the picture canvas
 //   'audio'    — no picture
 import * as Tone from 'tone';
+import { FX } from './mixer.js';
+
+const SHOW_EDIT = 7000; // ms a layer stays up after you last touch it
 
 const VIDEO_TYPES = [
   'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
@@ -42,8 +45,10 @@ const INK = '#e8efee', MUTED = '#8aa3a1', ACCENT = '#7fb3b0', BG = '#0d1112', CA
 export class Recorder {
   // picture: the #view canvas. face: the <video> showing your camera.
   // layers(): the layers, for the tools strip. title(): the camera's name.
-  constructor({ picture, face, layers = () => [], title = () => '', swatch = () => ACCENT, instLabel = (l) => l.inst }) {
-    Object.assign(this, { picture, face, layers, title, swatch, instLabel });
+  // editing(): { id, at, what } for the layer you last touched. describe(l): what it listens to.
+  constructor({ picture, face, layers = () => [], title = () => '', swatch = () => ACCENT, instLabel = (l) => l.inst,
+    editing = () => ({}), describe = () => '' }) {
+    Object.assign(this, { picture, face, layers, title, swatch, instLabel, editing, describe });
     this.rec = null;
     this.mic = null;
     this.onAutoStop = null;
@@ -106,6 +111,8 @@ export class Recorder {
     const ctx = out.getContext('2d');
     let running = true;
     this.cleanups.push(() => { running = false; });
+    const known = new Set(this.layers().map((l) => l.id));
+    const added = new Map(); // id -> when it appeared during the take
     const text = (t, x, y, size, color, weight = 600, align = 'left') => {
       ctx.font = `${weight} ${size}px ui-sans-serif, system-ui, -apple-system, sans-serif`;
       ctx.fillStyle = color; ctx.textAlign = align; ctx.fillText(t, x, y);
@@ -154,13 +161,28 @@ export class Recorder {
         });
         y += h + M;
       }
-      const rowH = 86, room = stripTop - M - y;
-      const on = this.layers().filter((l) => l.on).slice(0, Math.max(0, Math.floor(room / (rowH + 10))));
+      // New layers during the take count as edits: "+ new layer".
+      const now = performance.now();
+      for (const l of this.layers()) if (!known.has(l.id)) { known.add(l.id); added.set(l.id, now); }
+      const ed = this.editing();
+      let focus = null, why = '', since = -Infinity;
+      if (ed.id && now - ed.at < SHOW_EDIT) { focus = this.layers().find((l) => l.id === ed.id); why = ed.what; since = ed.at; }
+      for (const [id, at] of added) if (now - at < SHOW_EDIT && at >= since) { focus = this.layers().find((l) => l.id === id); why = '+ new layer'; since = at; }
+
+      if (focus) y += this.drawEdit(ctx, text, focus, why, y, Math.min(stripTop - M - y, 420), (now - since) / SHOW_EDIT) + 14;
+
+      const rowH = focus ? 66 : 86, room = stripTop - M - y;
+      const on = this.layers().filter((l) => l.on && l !== focus).slice(0, Math.max(0, Math.floor(room / (rowH + 10))));
       for (const l of on) {
         ctx.fillStyle = CARD; ctx.fillRect(M, y, VW - 2 * M, rowH);
         ctx.fillStyle = this.swatch(l); ctx.fillRect(M, y, 10, rowH);
-        text(l.name, M + 34, y + 38, 34, INK, 700);
-        text(this.instLabel(l), M + 34, y + 72, 26, MUTED, 500);
+        if (focus) {
+          text(l.name, M + 34, y + 43, 30, INK, 700);
+          text(this.instLabel(l), M + 380, y + 43, 26, MUTED, 500);
+        } else {
+          text(l.name, M + 34, y + 38, 34, INK, 700);
+          text(this.instLabel(l), M + 34, y + 72, 26, MUTED, 500);
+        }
         const scope = document.querySelector(`canvas[data-scope="${l.id}"]`);
         if (scope && scope.width) {
           const sw = 360, sh = rowH - 16;
@@ -168,13 +190,71 @@ export class Recorder {
         }
         y += rowH + 10;
       }
-      if (!on.length) text('silence. add a layer.', VW / 2, y + 60, 32, MUTED, 500, 'center');
+      if (!on.length && !focus) focus = null;
+      if (!on.length && !this.layers().some((l) => l.on) && !focus) text('silence. add a layer.', VW / 2, y + 60, 32, MUTED, 500, 'center');
 
       text('highway-score.josephdigiuseppe.fun', VW / 2, VH - 44, 30, ACCENT, 600, 'center');
       requestAnimationFrame(draw);
     };
     requestAnimationFrame(draw);
     return out.captureStream(30);
+  }
+
+  // The layer you're working on, big: what it is, what you just changed, its effects, its sound.
+  drawEdit(ctx, text, l, why, y, maxH, age) {
+    const x = M, w = VW - 2 * M, h = Math.max(220, maxH);
+    const fade = age > 0.85 ? (1 - age) / 0.15 : 1;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0.25, fade);
+    ctx.fillStyle = CARD; ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = this.swatch(l); ctx.lineWidth = 4; ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
+    ctx.fillStyle = this.swatch(l); ctx.fillRect(x, y, 14, h);
+    text(why === '+ new layer' ? 'NEW LAYER' : 'EDITING', x + 40, y + 44, 24, ACCENT, 800);
+    if (!l.on) text('OFF', x + w - 24, y + 44, 24, '#e5484d', 800, 'right');
+    text(l.name, x + 40, y + 98, 50, INK, 800);
+    const inst = this.instLabel(l);
+    if (inst) text(inst, x + w - 24, y + 98, 36, INK, 600, 'right');
+    const d = this.describe(l);
+    if (d) text(d.length > 60 ? d.slice(0, 59) + '…' : d, x + 40, y + 140, 26, MUTED, 500);
+    let yy = y + 160;
+    if (why && why !== '+ new layer') {
+      ctx.fillStyle = ACCENT; ctx.fillRect(x + 40, yy, Math.min(w - 80, 26 * 0.6 * why.length + 60), 50);
+      text(why, x + 64, yy + 35, 28, BG, 800);
+      yy += 64;
+    } else yy += 8;
+    // Effects as chips; the lit ones show how much.
+    let cx = x + 40;
+    for (const f of FX) {
+      const fx = l.fx?.[f.id];
+      if (!fx) continue;
+      const label = fx.on ? `${f.label} ${Math.round(fx.amt * 100)}%` : f.label;
+      ctx.font = '700 24px ui-sans-serif, system-ui, -apple-system, sans-serif';
+      const cw = ctx.measureText(label).width + 36;
+      if (cx + cw > x + w - 24) break;
+      ctx.fillStyle = fx.on ? ACCENT : 'transparent'; ctx.strokeStyle = fx.on ? ACCENT : MUTED; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.roundRect(cx, yy, cw, 42, 21); fx.on ? ctx.fill() : ctx.stroke();
+      text(label, cx + 18, yy + 30, 24, fx.on ? BG : MUTED, 700);
+      cx += cw + 12;
+    }
+    yy += 58;
+    // Volume, and the step pattern if it has one.
+    text('vol', x + 40, yy + 22, 24, MUTED, 600);
+    ctx.fillStyle = '#263031'; ctx.fillRect(x + 100, yy + 6, 320, 18);
+    ctx.fillStyle = this.swatch(l); ctx.fillRect(x + 100, yy + 6, 320 * (l.vol ?? 0), 18);
+    if (l.rhythm === 'pattern' && l.pattern) {
+      const n = l.pattern.length, sx = x + 470, sw = Math.min(30, (w - 500) / n - 6);
+      l.pattern.forEach((on, i) => {
+        ctx.fillStyle = on ? this.swatch(l) : '#263031';
+        ctx.fillRect(sx + i * (sw + 6), yy, sw, 30);
+      });
+    }
+    yy += 44;
+    // Its sound: the layer's own scope.
+    const scope = document.querySelector(`canvas[data-scope="${l.id}"]`);
+    const sh = y + h - 16 - yy;
+    if (scope && scope.width && sh > 30) ctx.drawImage(scope, x + 40, yy, w - 80, sh);
+    ctx.restore();
+    return h;
   }
 
   // Resolves with { blob, name } once the file is finished.

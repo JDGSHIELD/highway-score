@@ -10,7 +10,7 @@ import { Palette } from './palette.js';
 import { Flow } from './flow.js';
 import { readSignals } from './signals.js';
 import { Monitors } from './monitors.js';
-import { LayerUI, swatchOf } from './layers-ui.js';
+import { LayerUI, swatchOf, describe } from './layers-ui.js';
 import { cleanLayers, decodeMix } from './presets.js';
 import { PresetsUI } from './presets-ui.js';
 import { Tour } from './tour.js';
@@ -1094,8 +1094,36 @@ $('camera').addEventListener('change', (e) => selectCamera(state.cameras.find((c
 
 /* ---------- record what it plays, and a layout for streaming ---------- */
 
+// What you're touching in the layers, so a vertical take can show the layer you're editing.
+const editing = { id: null, at: 0, what: '' };
+{
+  const said = (el) => {
+    const label = el.closest('label');
+    const name = (label ? [...label.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' ') : '')
+      .trim() || label?.getAttribute('aria-label') || el.getAttribute('aria-label') || el.title || el.textContent.trim();
+    if (el.type === 'range') {
+      const v = +el.value, max = +el.max;
+      return `${name} · ${max <= 1 ? Math.round(v * 100) + '%' : v}`;
+    }
+    if (el.type === 'checkbox') return `${name} · ${el.checked ? 'on' : 'off'}`;
+    if (el.tagName === 'SELECT') return `${name} · ${el.selectedOptions[0]?.textContent.replace('★ ', '').trim() || ''}`.replace(/^ · /, '');
+    if (el.matches('button[aria-pressed]')) return `${name} · ${el.getAttribute('aria-pressed') === 'true' ? 'off' : 'on'}`;
+    return name;
+  };
+  const touch = (e) => {
+    const card = e.target.closest('[data-id]');
+    if (!card) return;
+    const el = e.target.closest('input, select, button');
+    editing.id = card.dataset.id; editing.at = performance.now();
+    if (el && !(e.type === 'pointerdown' && el.tagName !== 'BUTTON')) editing.what = said(el).replace(/\s+/g, ' ').slice(0, 48);
+  };
+  for (const ev of ['input', 'change', 'pointerdown']) $('layers').addEventListener(ev, touch, true);
+}
+
 const recorder = new Recorder({
   picture: view, face: $('face-video'),
+  editing: () => editing,
+  describe: (l) => describe(l, mixer),
   layers: () => mixer.layers,
   title: () => $('camera').selectedOptions[0]?.textContent?.trim() || '',
   swatch: swatchOf,
