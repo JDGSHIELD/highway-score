@@ -10,13 +10,13 @@ import wasmUrl from '@mediapipe/tasks-vision/vision_wasm_internal.wasm?url';
 //   blur  — what's behind you, blurred
 //   road  — the live highway behind you
 //   car   — an old-movie driving shot: you in the driver's seat seen through the windshield,
-//           the live highway rear-projected behind you, in grainy sepia
+//           the live highway rear-projected behind you, in 1950s black and white
 
 export const LOOKS = [
   { id: 'plain', label: 'Camera as is' },
   { id: 'blur', label: 'Blur behind you' },
   { id: 'road', label: 'The road behind you' },
-  { id: 'car', label: 'In the car (old film)' },
+  { id: 'car', label: 'In the car (1950s film)' },
 ];
 
 const MODEL = `${import.meta.env.BASE_URL}models/selfie_segmenter.tflite`;
@@ -202,11 +202,11 @@ export class FaceFX {
     g.beginPath(); g.moveTo(180, base - 14); g.lineTo(480, base - 40); g.stroke();
     g.beginPath(); g.moveTo(600, base - 10); g.lineTo(900, base - 38); g.stroke();
 
-    // Old film: sepia, grain, flicker, vignette, the odd scratch.
+    // 1950s film: black and white with a punchy contrast, grain, flicker, vignette, the odd scratch.
     g.save();
     g.globalCompositeOperation = 'saturation'; g.fillStyle = '#808080'; g.fillRect(0, 0, W, H);
-    g.globalCompositeOperation = 'color'; g.globalAlpha = 0.42; g.fillStyle = '#7a5a33'; g.fillRect(0, 0, W, H);
-    g.globalCompositeOperation = 'overlay'; g.globalAlpha = 0.22;
+    g.globalCompositeOperation = 'soft-light'; g.globalAlpha = 0.55; g.drawImage(this.canvas, 0, 0);
+    g.globalCompositeOperation = 'overlay'; g.globalAlpha = 0.2;
     g.drawImage(this.grain[(Math.random() * 4) | 0], 0, 0, W, H);
     g.globalCompositeOperation = 'source-over';
     g.globalAlpha = Math.random() * 0.07; g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
@@ -215,7 +215,7 @@ export class FaceFX {
     vig.addColorStop(0, 'rgba(0,0,0,0)'); vig.addColorStop(1, 'rgba(0,0,0,0.7)');
     g.fillStyle = vig; g.fillRect(0, 0, W, H);
     if (Math.random() < 0.08) {
-      g.strokeStyle = 'rgba(240,230,210,0.35)'; g.lineWidth = 1.5;
+      g.strokeStyle = 'rgba(235,235,235,0.35)'; g.lineWidth = 1.5;
       const x = Math.random() * W; g.beginPath(); g.moveTo(x, 0); g.lineTo(x + (Math.random() - 0.5) * 20, H); g.stroke();
     }
     g.restore();
