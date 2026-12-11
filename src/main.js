@@ -18,6 +18,7 @@ import { Tour } from './tour.js';
 // Initialize Vercel Web Analytics
 inject();
 import { INSTRUMENTS } from './instruments.js';
+import { FaceFX, LOOKS } from './face-fx.js';
 import { Recorder, recordingSupported, tabCaptureSupported, download } from './recorder.js';
 import { MediaIn } from './media-in.js';
 import { VoiceUI } from './voice-ui.js';
@@ -1120,8 +1121,46 @@ const editing = { id: null, at: 0, what: '' };
   for (const ev of ['input', 'change', 'pointerdown']) $('layers').addEventListener(ev, touch, true);
 }
 
+// What's behind you on camera: as is, blurred, the road, or an old-movie car.
+const faceFx = new FaceFX($('face-video'), view);
+{
+  const sel = $('face-look'), cv = $('face-canvas'), vid = $('face-video'), face = $('face');
+  sel.innerHTML = LOOKS.map((l) => `<option value="${l.id}">${l.label}</option>`).join('');
+  const show = () => {
+    const on = faceFx.look !== 'plain' && !!faceFx.seg;
+    cv.hidden = !on; vid.hidden = on;
+  };
+  // Mirror the effect onto the page, so you see what's being recorded.
+  const paint = () => { if (!cv.hidden) cv.getContext('2d').drawImage(faceFx.canvas, 0, 0); requestAnimationFrame(paint); };
+  requestAnimationFrame(paint);
+  const pick = async (id) => {
+    sel.value = id;
+    try {
+      if (id !== 'plain' && !faceFx.seg) notify('Loading the background tool (about 15 MB, once)…');
+      await faceFx.setLook(id);
+      try { localStorage.setItem('hs-face-look', id); } catch {}
+    } catch (err) {
+      console.warn(err);
+      notify('Couldn’t load the background tool on this device. Showing your camera as is.');
+      await faceFx.setLook('plain'); sel.value = 'plain';
+    }
+    show();
+  };
+  sel.addEventListener('change', () => pick(sel.value));
+  // The look menu shows whenever the camera is on.
+  new MutationObserver(() => {
+    sel.hidden = face.hidden;
+    if (!face.hidden && sel.dataset.ready !== '1') {
+      sel.dataset.ready = '1';
+      let saved = 'plain';
+      try { saved = localStorage.getItem('hs-face-look') || 'plain'; } catch {}
+      if (saved !== 'plain') pick(saved);
+    }
+  }).observe(face, { attributes: true, attributeFilter: ['hidden'] });
+}
+
 const recorder = new Recorder({
-  picture: view, face: $('face-video'),
+  picture: view, face: $('face-video'), faceFx,
   editing: () => editing,
   describe: (l) => describe(l, mixer),
   layers: () => mixer.layers,

@@ -47,8 +47,8 @@ export class Recorder {
   // layers(): the layers, for the tools strip. title(): the camera's name.
   // editing(): { id, at, what } for the layer you last touched. describe(l): what it listens to.
   constructor({ picture, face, layers = () => [], title = () => '', swatch = () => ACCENT, instLabel = (l) => l.inst,
-    editing = () => ({}), describe = () => '' }) {
-    Object.assign(this, { picture, face, layers, title, swatch, instLabel, editing, describe });
+    editing = () => ({}), describe = () => '', faceFx = null }) {
+    Object.assign(this, { picture, face, layers, title, swatch, instLabel, editing, describe, faceFx });
     this.rec = null;
     this.mic = null;
     this.onAutoStop = null;
@@ -146,7 +146,8 @@ export class Recorder {
       // Your camera, a strip along the bottom.
       const face = this.face && this.face.srcObject && this.face.videoWidth ? this.face : null;
       const stripTop = VH - FOOT - (face ? STRIP : 0);
-      if (face) cover(face, face.videoWidth, face.videoHeight, 0, stripTop, VW, STRIP, true);
+      if (face && this.faceFx?.active) ctx.drawImage(this.faceFx.canvas, 0, stripTop, VW, STRIP);
+      else if (face) cover(face, face.videoWidth, face.videoHeight, 0, stripTop, VW, STRIP, true);
 
       // Tools: the four monitors, then the layers that are playing.
       let y = HEAD + ph + M;
