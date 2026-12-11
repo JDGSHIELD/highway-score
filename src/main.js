@@ -7,6 +7,7 @@ import { Tracker } from './vehicles.js';
 import { playStream } from './video.js';
 import { Mixer, newLayer, SCALES, NOTE_NAMES } from './mixer.js';
 import { Palette } from './palette.js';
+import { Flow } from './flow.js';
 import { readSignals } from './signals.js';
 import { Monitors } from './monitors.js';
 import { LayerUI, swatchOf } from './layers-ui.js';
@@ -16,6 +17,9 @@ import { Tour } from './tour.js';
 
 // Initialize Vercel Web Analytics
 inject();
+import { Recorder, recordingSupported, tabCaptureSupported, download } from './recorder.js';
+import { MediaIn } from './media-in.js';
+import { VoiceUI } from './voice-ui.js';
 
 const $ = (id) => document.getElementById(id);
 const view = $('view');
@@ -38,8 +42,10 @@ const mixer = new Mixer();
 mixer.makeScore = () => score;
 const palette = new Palette();
 const tracker = new Tracker();
+const flow = new Flow();
 const zm = new ZoneMap();
 tracker.zoneMap = zm.map;
+tracker.useZones = () => zm.custom;
 const FADE_MS = 4000;
 const DRIFT_MS = 20_000;
 const TRACK_MS = 100;
@@ -68,6 +74,11 @@ const state = {
   glow: ZONES.map(() => -Infinity),
   tool: 'pick',      // pick | wire | paint | zones
   wireDraft: null,
+  boxDraft: null,     // a motion box being drawn
+  boxFor: null,       // the motion layer whose box is being redrawn (null: a new layer)
+  wireFor: null,      // the tripwire whose line is being redrawn (null: a new tripwire)
+  lastFlow: 0,
+  motionGlow: new Map(),
   lastPos: new Map(), // track id -> last position, for tripwire crossings
   wireGlow: new Map(),
   lastPalette: 0,
@@ -84,6 +95,7 @@ function beginFade() {
   snapCtx.drawImage(base, 0, 0);
   state.fadeStart = performance.now();
   tracker.reset();
+  flow.reset();
 }
 
 function showVideo() {
@@ -318,12 +330,14 @@ view.addEventListener('pointerdown', (e) => {
   const p = toImage(e);
   if (state.tool === 'pick') { pickColorAt(p); return; }
   if (state.tool === 'wire') { state.wireDraft = { x0: p.x, y0: p.y, x1: p.x, y1: p.y }; return; }
+  if (state.tool === 'box') { state.boxDraft = { x0: p.x, y0: p.y, x1: p.x, y1: p.y }; return; }
   brush.down = true;
   brush.last = p;
   applyBrush(brush.last, brush.last);
 });
 view.addEventListener('pointermove', (e) => {
   if (state.wireDraft) { const p = toImage(e); state.wireDraft.x1 = p.x; state.wireDraft.y1 = p.y; return; }
+  if (state.boxDraft) { const p = toImage(e); state.boxDraft.x1 = p.x; state.boxDraft.y1 = p.y; return; }
   if (!brush.down) return;
   const p = toImage(e);
   applyBrush(brush.last, p);
@@ -333,7 +347,16 @@ const endStroke = () => {
   if (state.wireDraft) {
     const w = state.wireDraft;
     state.wireDraft = null;
-    if (Math.hypot(w.x1 - w.x0, w.y1 - w.y0) > 10) addWire(w);
+    if (Math.hypot(w.x1 - w.x0, w.y1 - w.y0) > 10) {
+      const l = state.wireFor && mixer.layers.find((x) => x.id === state.wireFor);
+      if (l) { Object.assign(l.source, w); ui.commit(); setTool('pick'); } else addWire(w);
+    }
+    return;
+  }
+  if (state.boxDraft) {
+    const d = state.boxDraft;
+    state.boxDraft = null;
+    finishBox(d);
     return;
   }
   if (brush.down && state.tool === 'zones') zm.save();
@@ -347,6 +370,7 @@ const TOOL_HINTS = {
   wire: 'Drag a line across the road. Each vehicle that crosses it plucks a note.',
   paint: 'Paint on the picture. The layers hear the paint as part of the road.',
   zones: 'Repaint where the sky, ridge, median and road are for this camera.',
+  box: 'Drag a box around what moves: a drum, a lane, the wipers. Tap once for the whole picture. Esc to cancel.',
 };
 function setTool(tool) {
   state.tool = tool;
@@ -362,6 +386,8 @@ function setTool(tool) {
   $('clear-wires').hidden = tool !== 'wire';
   $('tool-hint').textContent = TOOL_HINTS[tool];
   view.style.cursor = tool === 'pick' ? 'copy' : 'crosshair';
+  if (tool !== 'box') state.boxFor = null;
+  if (tool !== 'wire') state.wireFor = null;
 }
 
 function buildZoneSwatches() {
@@ -423,6 +449,7 @@ function frame(now) {
   compCtx.drawImage(paint, 0, 0);
 
   if (drew) listen(now);
+  if (drew) followMotion(now);
 
   viewCtx.imageSmoothingEnabled = true;
   viewCtx.drawImage(comp, 0, 0, view.width, view.height);
@@ -430,6 +457,7 @@ function frame(now) {
   if ($('show-sight').checked) drawTracks();
   drawScans();
   drawWires(now);
+  drawMotion(now);
   drawRings(now);
   if (state.docked) dockCtx.drawImage(view, 0, 0, dockView.width, dockView.height);
   ui.animate(now);
@@ -481,11 +509,34 @@ function listen(now) {
 function drawTracks() {
   if (state.kind !== 'video') return;
   viewCtx.save();
-  viewCtx.lineWidth = 1.5;
+  viewCtx.font = '600 11px ui-sans-serif, system-ui, sans-serif';
   for (const tr of tracker.tracks) {
-    if (!tr.confirmed || tr.missed > 0) continue;
-    viewCtx.strokeStyle = 'rgba(255,255,255,0.7)';
-    viewCtx.strokeRect((tr.x - tr.w / 2) * SCALE, (tr.y - tr.h / 2) * SCALE, tr.w * SCALE, tr.h * SCALE);
+    if (!tr.confirmed) continue;
+    // Its color, when it has one; otherwise white.
+    const colorful = hsvOf([tr.r, tr.g, tr.b]).s > 0.22;
+    const col = colorful ? `rgb(${[tr.r, tr.g, tr.b].map((c) => Math.round(Math.min(255, c * 1.3))).join(',')})` : '#fff';
+    const fade = tr.missed > 0 ? 0.4 : 1;
+    // The trail: where it has been, fading toward the tail.
+    const t = tr.trail;
+    viewCtx.lineWidth = 2;
+    viewCtx.strokeStyle = col;
+    for (let i = 1; i < t.length; i++) {
+      viewCtx.globalAlpha = fade * 0.8 * (i / t.length);
+      viewCtx.beginPath(); viewCtx.moveTo(t[i - 1].x * SCALE, t[i - 1].y * SCALE); viewCtx.lineTo(t[i].x * SCALE, t[i].y * SCALE); viewCtx.stroke();
+    }
+    if (tr.missed > 0) continue;
+    const x = (tr.x - tr.w / 2) * SCALE, y = (tr.y - tr.h / 2) * SCALE;
+    viewCtx.globalAlpha = 0.85;
+    viewCtx.lineWidth = tr.kind === 'truck' ? 2.5 : 1.5;
+    viewCtx.strokeRect(x, y, tr.w * SCALE, tr.h * SCALE);
+    // The label: car or truck.
+    const label = tr.kind || 'car';
+    const lw = viewCtx.measureText(label).width + 8;
+    viewCtx.globalAlpha = 0.9;
+    viewCtx.fillStyle = col;
+    viewCtx.fillRect(x, y - 15, lw, 14);
+    viewCtx.fillStyle = colorful ? '#000' : '#111';
+    viewCtx.fillText(label, x + 4, y - 4);
   }
   viewCtx.restore();
 }
@@ -604,7 +655,12 @@ mixer.layers = loadLayers();
 const ui = new LayerUI({
   root: $('layers'), picker: $('picker'), mixer, save: saveLayers,
   onPick: () => setTool('pick'),
-  onWire: () => setTool('wire'),
+  onWire: (l) => {
+    setTool('wire');
+    state.wireFor = l?.id ?? null;
+    if (l) $('tool-hint').textContent = `Drag a new line for ${l.name}. Esc keeps it where it is.`;
+  },
+  onMotion: (l) => { setTool('box'); state.boxFor = l?.id ?? null; },
   onScan: (l, y) => { linkedScan = l.id; monitors.setScanY(y); },
 });
 $('add-layer').addEventListener('click', () => { $('presets').hidden = true; $('picker').hidden = !$('picker').hidden; });
@@ -704,6 +760,96 @@ function renderPalette() {
   }));
 }
 
+/* ---------- motion: how things move inside each motion layer's box ---------- */
+
+const WHOLE = { x0: 0, y0: 0, x1: W, y1: H };
+const boxOf = (l) => l.source.box || WHOLE;
+
+// Every new video frame (up to 30 a second): measure the flow in each motion box.
+function followMotion(now) {
+  if (now - state.lastFlow < 30) return;
+  const layers = mixer.layers.filter((l) => l.source.type === 'motion');
+  if (!layers.length) return;
+  state.lastFlow = now;
+  const results = flow.update(comp, layers.map((l) => ({ id: l.id, ...boxOf(l), sens: l.source.sens })), now, videoFrameId());
+  if (!results) return;
+  for (const [id, r] of results) if (r.hit) state.motionGlow.set(id, now);
+  mixer.motionFrame(results);
+}
+
+// The video's own count of new frames, so a repeated frame isn't read as everything stopping.
+function videoFrameId() {
+  const v = state.kind === 'video' ? state.stream?.video : null;
+  if (!v || !('requestVideoFrameCallback' in v)) return undefined;
+  if (!v.__frames) {
+    v.__frames = { n: 0 };
+    const count = () => { v.__frames.n++; v.requestVideoFrameCallback(count); };
+    v.requestVideoFrameCallback(count);
+  }
+  return v.__frames.n;
+}
+
+// A box was drawn: a new motion layer, or a new place for an existing one.
+function finishBox(d) {
+  const small = Math.abs(d.x1 - d.x0) < 8 || Math.abs(d.y1 - d.y0) < 8;
+  const box = small ? null : { x0: Math.min(d.x0, d.x1), y0: Math.min(d.y0, d.y1), x1: Math.max(d.x0, d.x1), y1: Math.max(d.y0, d.y1) };
+  const l = state.boxFor && mixer.layers.find((x) => x.id === state.boxFor);
+  if (l) { l.source.box = box || undefined; ui.commit(); }
+  else {
+    const n = mixer.layers.filter((x) => x.source.type === 'motion').length + 1;
+    ui.add(newLayer({ type: 'motion', mode: 'hits', sens: 0.5, ...(box ? { box } : {}) }, { name: `Motion ${n}` }));
+  }
+  setTool('pick');
+}
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && state.tool === 'box') { state.boxDraft = null; setTool('pick'); }
+  if (e.key === 'Escape' && state.wireFor) { state.wireDraft = null; setTool('pick'); }
+});
+
+function drawMotion(now) {
+  const boxes = mixer.layers.filter((l) => l.source.type === 'motion' && l.source.box);
+  viewCtx.save();
+  viewCtx.font = '600 12px ui-sans-serif, system-ui, sans-serif';
+  for (const l of boxes) {
+    const b = l.source.box;
+    const glow = Math.max(0, 1 - (now - (state.motionGlow.get(l.id) || -1e9)) / 350);
+    viewCtx.globalAlpha = l.on ? 0.6 + 0.4 * glow : 0.25;
+    viewCtx.strokeStyle = glow > 0 ? '#fff' : '#c86bfa';
+    viewCtx.lineWidth = 1.5 + glow * 4;
+    viewCtx.strokeRect(b.x0 * SCALE, b.y0 * SCALE, (b.x1 - b.x0) * SCALE, (b.y1 - b.y0) * SCALE);
+    viewCtx.fillStyle = '#fff';
+    viewCtx.fillText(`${l.name} · ${l.source.mode === 'hits' ? 'hits' : 'on the beat'}`, b.x0 * SCALE + 4, b.y0 * SCALE - 5);
+  }
+  // Arrows: where each block of the picture moved since the last frame (scaled up to be visible).
+  if ($('show-sight').checked && mixer.layers.some((l) => l.source.type === 'motion')) {
+    viewCtx.globalAlpha = 0.9; viewCtx.strokeStyle = '#c86bfa'; viewCtx.lineWidth = 1.5;
+    for (const v of flow.vectors) {
+      const x = v.x * SCALE, y = v.y * SCALE, ex = x + v.dx * SCALE * 2.5, ey = y + v.dy * SCALE * 2.5;
+      const a = Math.atan2(ey - y, ex - x);
+      viewCtx.beginPath(); viewCtx.moveTo(x, y); viewCtx.lineTo(ex, ey);
+      viewCtx.lineTo(ex - 5 * Math.cos(a - 0.5), ey - 5 * Math.sin(a - 0.5));
+      viewCtx.moveTo(ex, ey); viewCtx.lineTo(ex - 5 * Math.cos(a + 0.5), ey - 5 * Math.sin(a + 0.5));
+      viewCtx.stroke();
+    }
+  }
+  if (state.boxDraft) {
+    const d = state.boxDraft;
+    viewCtx.globalAlpha = 0.9; viewCtx.setLineDash([6, 6]); viewCtx.strokeStyle = '#c86bfa'; viewCtx.lineWidth = 2;
+    viewCtx.strokeRect(Math.min(d.x0, d.x1) * SCALE, Math.min(d.y0, d.y1) * SCALE, Math.abs(d.x1 - d.x0) * SCALE, Math.abs(d.y1 - d.y0) * SCALE);
+    viewCtx.setLineDash([]);
+  }
+  // Drawing a box is the one step that happens on the picture, so say so on the picture
+  // (the hint line under the tools is hidden in stream mode).
+  if (state.tool === 'box' && !state.boxDraft) {
+    const text = 'Drag a box around what moves · tap for the whole picture · Esc to cancel';
+    viewCtx.globalAlpha = 1; viewCtx.font = '600 14px ui-sans-serif, system-ui, sans-serif';
+    const w = viewCtx.measureText(text).width + 20;
+    viewCtx.fillStyle = 'rgba(0,0,0,0.65)'; viewCtx.fillRect((view.width - w) / 2, 12, w, 28);
+    viewCtx.fillStyle = '#fff'; viewCtx.textAlign = 'center'; viewCtx.fillText(text, view.width / 2, 31);
+  }
+  viewCtx.restore();
+}
+
 /* ---------- tripwires ---------- */
 
 function addWire(w) {
@@ -755,6 +901,8 @@ const monitors = new Monitors($('monitors'), (mon, y) => {
   if (input) input.value = String(y);
   saveLayers();
 });
+// Monitor layers draw these same pictures on their cards.
+ui.monitors = monitors;
 
 // One scan line, not two: the oscilloscope shows (and its Line slider moves) the scan line
 // of the layer you last touched, or the first layer that reads one.
@@ -802,7 +950,7 @@ function drawScans() {
       viewCtx.stroke();
     }
     viewCtx.fillStyle = '#fff';
-    viewCtx.fillText(`scan · ${l.name}`, 8, py - 62);
+    viewCtx.fillText(`oscilloscope · ${l.name}`, 8, py - 62);
   }
   viewCtx.restore();
 }
@@ -943,6 +1091,127 @@ $('drift').addEventListener('click', () => (state.mode === 'drift' ? goLive() : 
 $('live').addEventListener('click', goLive);
 $('camera').addEventListener('change', (e) => selectCamera(state.cameras.find((c) => c.id === e.target.value)));
 
+/* ---------- record what it plays, and a layout for streaming ---------- */
+
+const recorder = new Recorder({ picture: view, face: $('face-video') });
+const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+let recTimer = 0;
+if (!recordingSupported()) {
+  $('rec').disabled = true;
+  $('rec-hint').textContent = 'This browser can’t record. Try Chrome, Edge or Safari 14.1+.';
+}
+if (!tabCaptureSupported()) {
+  // Phones can't share a tab; the phone's own screen recorder does that job.
+  for (const o of $('rec-mode').querySelectorAll('[data-tab]')) o.remove();
+}
+
+async function stopRecording() {
+  if (!recorder.recording) return;
+  const btn = $('rec');
+  clearInterval(recTimer);
+  btn.setAttribute('aria-pressed', 'false');
+  btn.querySelector('span').textContent = 'Saving…';
+  const file = await recorder.stop();
+  btn.querySelector('span').textContent = 'Record';
+  $('rec-mode').disabled = false;
+  if (file) { download(file); notify(`Saved ${file.name}`); }
+}
+recorder.onAutoStop = stopRecording; // "Stop sharing" in the browser bar ends the take
+
+$('rec').addEventListener('click', async () => {
+  if (recorder.recording) return stopRecording();
+  const btn = $('rec');
+  const mode = $('rec-mode').value;
+  if (mode === 'vertical' && !document.body.classList.contains('stream')) setStream(true);
+  if (mode === 'vertical' || mode === 'tab') await media.ensureForTake();
+  if (!mixer.layers.some((l) => l.on)) notify('No layers are on yet, so the take will be silent. Add a layer or load a starter mix.');
+  if (!mixer.playing) {
+    $('listen').textContent = 'Starting…';
+    await mixer.start();
+    $('listen').textContent = 'Stop';
+  }
+  try {
+    await recorder.start(mode);
+  } catch (err) {
+    notify(err.name === 'NotAllowedError' ? 'Recording cancelled.' : `Couldn’t start recording: ${err.message}`);
+    return;
+  }
+  btn.setAttribute('aria-pressed', 'true');
+  $('rec-mode').disabled = true;
+  const tick = () => { btn.querySelector('span').textContent = `Stop · ${fmtTime(recorder.elapsed())}`; };
+  tick();
+  recTimer = setInterval(tick, 500);
+});
+
+/* camera bubble and mic */
+const recHintDefault = $('rec-hint').textContent;
+const media = new MediaIn({
+  video: $('face-video'), face: $('face'), camBtn: $('cam-btn'), micBtn: $('mic-btn'),
+  camSel: $('cam-dev'), micSel: $('mic-dev'), meter: $('mic-meter'),
+}, {
+  onMic: (stream) => {
+    recorder.setMic(stream);
+    if (recorder.recording) notify('The mic change applies to your next recording.');
+  },
+  onError: (msg) => {
+    $('rec-hint').textContent = msg || recHintDefault;
+    $('rec-hint').classList.toggle('warn', !!msg);
+    if (msg) notify(msg);
+  },
+});
+
+new VoiceUI($('voice-panel'), media).bind();
+$('voice-btn').addEventListener('click', () => {
+  const open = $('voice-panel').hidden;
+  $('voice-panel').hidden = !open;
+  $('voice-btn').setAttribute('aria-expanded', String(open));
+  $('voice-btn').textContent = open ? 'Voice settings ▴' : 'Voice settings ▾';
+});
+// Autotune follows the song's key and scale, whatever changed them (menus, presets, shared links).
+{
+  let last = '';
+  setInterval(() => {
+    const now = `${mixer.root}|${mixer.scale}`;
+    if (now === last) return;
+    last = now;
+    media.cleaner.setKey(mixer.root, SCALES[mixer.scale]);
+  }, 500);
+}
+
+// Drag the face bubble anywhere.
+{
+  const face = $('face');
+  let drag = null;
+  face.addEventListener('pointerdown', (e) => {
+    const r = face.getBoundingClientRect();
+    drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+    face.setPointerCapture(e.pointerId);
+  });
+  face.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const x = Math.min(innerWidth - face.offsetWidth, Math.max(0, e.clientX - drag.dx));
+    const y = Math.min(innerHeight - face.offsetHeight, Math.max(0, e.clientY - drag.dy));
+    Object.assign(face.style, { left: `${x}px`, top: `${y}px`, right: 'auto', bottom: 'auto' });
+  });
+  const end = () => { drag = null; };
+  face.addEventListener('pointerup', end);
+  face.addEventListener('pointercancel', end);
+}
+
+function setStream(on) {
+  document.body.classList.toggle('stream', on);
+  $('stream-btn').setAttribute('aria-pressed', String(on));
+  $('stream-btn').textContent = on ? 'Exit stream mode' : 'Stream mode';
+  ui.setStreaming(on);
+  const url = new URL(location.href);
+  if (on) url.searchParams.set('stream', '1'); else url.searchParams.delete('stream');
+  history.replaceState(null, '', url);
+}
+$('stream-btn').addEventListener('click', () => setStream(!document.body.classList.contains('stream')));
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && document.body.classList.contains('stream') && !e.target.closest('input, select, textarea')) setStream(false);
+});
+
 async function init() {
   buildSwatches();
   buildZoneSwatches();
@@ -952,6 +1221,7 @@ async function init() {
   ui.renderPicker();
   ui.trackOpen();
   ui.render();
+  if (new URLSearchParams(location.search).has('stream')) setStream(true);
   setTool('pick');
   openSharedMix();
   requestAnimationFrame(frame);
@@ -987,4 +1257,4 @@ async function init() {
 
 init();
 
-if (import.meta.env.DEV) window.__score = { state, tracker, score, mixer, palette };
+if (import.meta.env.DEV) window.__score = { state, tracker, score, mixer, palette, flow };

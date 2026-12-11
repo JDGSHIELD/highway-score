@@ -32,6 +32,24 @@
             <label class="field tempo"><span>Tempo <b id="bpm-v">76</b></span><input id="bpm" type="range" min="40" max="160" value="76" /></label>
           </div>
         </div>
+        <div class="rec-bar" aria-label="Recording and streaming">
+          <button id="rec" class="rec" aria-pressed="false"><i></i><span>Record</span></button>
+          <select id="rec-mode" aria-label="What to record">
+            <option value="vertical" data-tab>Vertical for TikTok (picture, monitors, layer, face)</option>
+            <option value="tab" data-tab>Whole page as you see it</option>
+            <option value="picture">Picture only</option>
+            <option value="audio">Sound only</option>
+          </select>
+          <button id="cam-btn" class="ghost" aria-pressed="false">Camera</button>
+          <select id="cam-dev" aria-label="Which camera" hidden></select>
+          <button id="mic-btn" class="ghost" aria-pressed="false">Mic</button>
+          <span class="mic-meter" id="mic-meter" hidden title="Mic level"><i></i></span>
+          <select id="mic-dev" aria-label="Which microphone" hidden></select>
+          <button id="voice-btn" class="ghost" aria-expanded="false" aria-controls="voice-panel">Voice settings ▾</button>
+          <button id="stream-btn" class="ghost" aria-pressed="false">Stream mode</button>
+          <span class="rec-hint" id="rec-hint">The mix is recorded straight from the app, not the speakers. Use headphones when the mic is on.</span>
+        </div>
+        <div class="voice-panel" id="voice-panel" hidden aria-label="Voice settings"></div>
         <div class="tools" aria-label="Tools for the picture">
           <div class="segmented" role="group" aria-label="What touching the picture does">
             <button id="tool-pick" aria-pressed="false">Pick color</button>
@@ -95,6 +113,7 @@
       <div class="picker presets" id="presets" hidden></div>
       <div class="picker" id="picker" hidden></div>
       <div class="layers" id="layers"></div>
+      <div class="cam-spot" id="cam-spot" aria-hidden="true"><span>Your camera goes here</span></div>
     </section>
 
     <section class="about">
@@ -111,8 +130,8 @@
       <p>Everything starts silent. Each <strong>layer</strong> listens to one thing in the picture, plays one instrument and runs through its own effects. Turn layers on and off to build the piece up and strip it back.</p>
       <p><strong>A color</strong>: choose Pick color and touch the picture, or tap a swatch under it. Held sounds swell as that color fills the frame; struck instruments play on the beat, louder when there's more of it. Its hue picks the note.</p>
       <p><strong>A tripwire</strong>: choose Tripwire and drag a line across the road. Every vehicle that crosses it plucks that line's note. A few lines across the lanes make a harp the traffic plays.</p>
-      <p><strong>Vehicles</strong> play one note each (color picks the note, size the octave). <strong>Motion</strong> plays beats when the picture moves and hits hard on a sudden change. <strong>Light</strong> holds a chord that brightens with the picture. <strong>Zones</strong> play in turn on the pulse. <strong>The original piece</strong> is the full Sierra score (weather, chords, zones) as one layer.</p>
-      <p><strong>A signal</strong> reads the picture the way a TV engineer's monitors do (a scan line, the levels, the detail, the color wheel) and uses it as a wave shape, a chord, an EQ on the whole mix, or the whole mix's volume. The <strong>+ Play this</strong> buttons under the monitors add one ready-made.</p>
+      <p><strong>Vehicles</strong> play one note each (color picks the note, size the octave). <strong>Motion</strong> watches a box you draw and follows which way things in it move: it hits when something strikes, stops or turns sharply (a drum, a footstep, a car entering a lane), or plays on the beat while things move. <strong>Light</strong> holds a chord that brightens with the picture. <strong>Zones</strong> play in turn on the pulse. <strong>The original piece</strong> is the full Sierra score (weather, chords, zones) as one layer.</p>
+      <p><strong>A monitor</strong> layer reads the picture the way a TV engineer's monitors do (the oscilloscope, waveform monitor, vectorscope and spectrum waterfall) and uses it as a wave shape, a chord, an EQ on the whole mix, or the whole mix's volume. The <strong>+ Play this</strong> buttons under the monitors add one ready-made.</p>
       <p><strong>Rhythm</strong>: struck instruments on a color, motion, light or signal layer play on the beat, or on a <strong>step pattern</strong> of 3 to 16 sixteenth notes that the picture switches on and off. Drums come as separate voices (kick, snare, clap, hats, tom, rim, metal) so a kit is a few layers, each with its own pattern. Vehicles and tripwires can <strong>lock to the beat</strong>.</p>
       <p>Key, scale and tempo apply to every layer. Your layers are saved in this browser. <strong>Save &amp; share</strong> keeps named mixes, makes a link anyone can open, or a file. Videos you open stay on your device.</p>
       <p><button id="tour-again" class="ghost">Take the tour</button> <a href="https://github.com/JDGSHIELD/highway-score/tree/main/docs/wiki" target="_blank" rel="noopener">Full guide</a></p>
@@ -120,6 +139,7 @@
     </section>
     <footer>Images: <a href="https://cwwp2.dot.ca.gov/" target="_blank" rel="noopener">Caltrans CWWP2</a>, District 3.</footer>
 
+    <div class="face" id="face" hidden><video id="face-video" muted playsinline autoplay></video></div>
  <div class="toast" id="toast" role="status" hidden></div>
     <script type="module" src="/src/main.js"></script>
   </body>

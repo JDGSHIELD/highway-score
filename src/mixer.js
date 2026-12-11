@@ -26,9 +26,9 @@ export const SOURCES = {
   zone: { label: 'A zone', hint: 'Plays when the pulse reaches this part of the picture.' },
   vehicles: { label: 'Every vehicle', hint: 'One note per vehicle on the road. Color picks the note, size the octave.' },
   wire: { label: 'A tripwire', hint: 'A string across the road: plucked whenever a vehicle crosses it.' },
-  motion: { label: 'Motion', hint: 'Hits on the beat when the picture moves. Big changes hit hardest.' },
+  motion: { label: 'Motion', hint: 'Follows how things move inside a box you draw: a hit when something strikes, stops or turns sharply, or a steady level of movement on the beat.' },
   light: { label: 'Light', hint: 'A held chord. Brighter picture, brighter sound.' },
-  signal: { label: 'A signal', hint: 'A scan line, the levels or the detail spectrum, used as a wave shape, an EQ or a volume.' },
+  signal: { label: 'A monitor', hint: 'The oscilloscope, waveform monitor, vectorscope or spectrum waterfall, used as a wave shape, a chord, an EQ or a volume.' },
   score: { label: 'The original piece', hint: 'The full Sierra score (weather, zones, pulse) as one layer.' },
 };
 
@@ -36,6 +36,8 @@ const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
 
 // Sources that give a steady level the beat can sample, as opposed to events (vehicles, tripwires).
 export const RHYTHMIC = ['color', 'motion', 'light', 'signal'];
+// Motion layers set to hits play when the picture hits, not on the beat.
+export const motionHits = (l) => l.source.type === 'motion' && l.source.mode === 'hits';
 export const STEP_COUNTS = [3, 4, 5, 6, 7, 8, 12, 16];
 
 // A sensible first pattern for an instrument, as 0/1 steps of a 16th note each.
@@ -60,7 +62,7 @@ export function newLayer(source, extra = {}) {
     wire: { inst: 'harp', name: 'Tripwire' },
     motion: { inst: 'drums', name: 'Motion' },
     light: { inst: 'drone', name: 'Light' },
-    signal: { inst: 'drone', name: 'Signal', wave: 'picture' },
+    signal: { inst: 'drone', name: 'Oscilloscope', wave: 'picture' },
     score: { inst: 'none', name: 'Original piece' },
   }[source.type];
   return {
@@ -81,6 +83,11 @@ export function newLayer(source, extra = {}) {
   };
 }
 
+// A copy of a layer with every setting (source, sound, pattern, effects) but its own id.
+export function copyLayer(l, extra = {}) {
+  return { ...structuredClone(l), id: `L${nextId++}`, ...extra };
+}
+
 export class Mixer {
   constructor() {
     this.layers = [];
@@ -91,6 +98,7 @@ export class Mixer {
     this.started = false;
     this.playing = false;
     this.inputs = { presence: new Map(), zones: [], motion: 0, brightness: 0.5, signals: null };
+    this.motionLevels = new Map(); // motion layer id -> how much moves in its box, 0..1
     this.eqGains = new Array(8).fill(0);
     this.beat = 0;
     this.stepCount = 0;
@@ -249,15 +257,23 @@ export class Mixer {
     const n = SCALES[this.scale].length;
     const base = 48 + 12 * l.octave + (info.shift || 0);
     const w = sig.wave;
-    if (l.source.signal === 'vector') {
-      if ((sig.strength ?? 1) < 0.04) return []; // a gray picture has no chord
-      return [...w.keys()].sort((a, b) => w[b] - w[a]).slice(0, 4).filter((k) => w[k] > 0.25)
-        .map((k) => this.degreeToMidi(Math.round((k / 12) * n) % n, base)).filter((m, i, a) => a.indexOf(m) === i);
-    }
+    if (l.source.signal === 'vector') return this.vectorChord(l).map((c) => c.midi).filter((m, i, a) => a.indexOf(m) === i);
     const peaks = [];
     for (let i = 1; i < w.length - 1; i++) if (w[i] >= w[i - 1] && w[i] > w[i + 1] && w[i] > 0.3) peaks.push(i);
     return peaks.sort((a, b) => w[b] - w[a]).slice(0, 3)
       .map((i) => this.degreeToMidi(Math.floor((i / w.length) * n * 2), base)).filter((m, i, a) => a.indexOf(m) === i);
+  }
+
+  // The vectorscope's chord: the strongest hues (up to 4), each with the note it plays,
+  // so the layer card can mark them on the wheel.
+  vectorChord(l) {
+    const sig = this.signalFor(l);
+    if (!sig || (sig.strength ?? 1) < 0.04) return []; // a gray picture has no chord
+    const n = SCALES[this.scale].length;
+    const base = 48 + 12 * l.octave + (instrumentInfo(l.inst).shift || 0);
+    const w = sig.wave;
+    return [...w.keys()].sort((a, b) => w[b] - w[a]).slice(0, 4).filter((k) => w[k] > 0.25)
+      .map((bin) => ({ bin, midi: this.degreeToMidi(Math.round((bin / 12) * n) % n, base) }));
   }
 
   update(inputs) {
@@ -314,8 +330,9 @@ export class Mixer {
         v.level = z?.n ? 1 : 0;
         v.inst?.hold(l.on && z?.n ? [this.colorToMidi(zoneHsv(z), l.octave)] : []);
       } else if (l.source.type === 'motion') {
-        v.level = this.inputs.motion;
-        if (info.kind === 'sustain') { level *= this.inputs.motion; v.inst?.hold?.(l.on && this.inputs.motion > 0.05 ? [this.degreeToMidi(0, 48 + 12 * l.octave)] : []); }
+        const m = this.motionLevel(l);
+        v.level = m;
+        if (info.kind === 'sustain') { level *= m; v.inst?.hold?.(l.on && m > 0.05 ? [this.degreeToMidi(0, 48 + 12 * l.octave)] : []); }
       }
       v.gain.gain.rampTo(level * l.vol * (this.playing ? 1 : 0), 0.25);
     }
@@ -325,7 +342,7 @@ export class Mixer {
     this.mixVol.gain.rampTo(mixLevel, 0.3);
     // A sudden big change in the picture (a cut, a flash) hits motion layers at once.
     if (this.playing && inputs.onset) {
-      for (const l of this.layers) if (l.on && l.source.type === 'motion' && Math.random() < l.chance) this.strike(l, 0.95, 36, Tone.now() + 0.01, 160, 90);
+      for (const l of this.layers) if (l.on && l.source.type === 'motion' && !motionHits(l) && Math.random() < l.chance) this.strike(l, 0.95, 36, Tone.now() + 0.01, 160, 90);
     }
   }
 
@@ -343,7 +360,7 @@ export class Mixer {
       if (z?.n && Math.random() < l.chance) this.strike(l, 0.35 + 0.4 * clamp((z.colorful || 0) * 4) + 0.2 * (z.l || 0), this.colorToMidi(zoneHsv(z), l.octave), time, z.x, z.y, z.rgb);
     }
     for (const l of this.layers) {
-      if (!l.on || this.beat % l.every || this.usesPattern(l)) continue;
+      if (!l.on || this.beat % l.every || this.usesPattern(l) || motionHits(l)) continue;
       if (instrumentInfo(l.inst).kind !== 'struck' || Math.random() >= l.chance) continue;
       if (l.source.type === 'light' && this.beat % 4 !== 0) continue; // light is slow
       this.play(l, this.hitsFor(l), time);
@@ -351,7 +368,7 @@ export class Mixer {
   }
 
   usesPattern(l) {
-    return l.rhythm === 'pattern' && RHYTHMIC.includes(l.source.type) && Array.isArray(l.pattern) && l.pattern.length > 0;
+    return l.rhythm === 'pattern' && RHYTHMIC.includes(l.source.type) && !motionHits(l) && Array.isArray(l.pattern) && l.pattern.length > 0;
   }
 
   // One 16th note. Layers with a pattern play their lit steps, if the picture lets them.
@@ -380,7 +397,7 @@ export class Mixer {
       return [{ vel: 0.25 + 0.7 * p.level, midi: this.colorToMidi(p.hsv, l.octave), x: p.x * 320, y: p.y * 180, rgb: p.rgb }];
     }
     if (t === 'motion') {
-      const m = this.inputs.motion;
+      const m = this.motionLevel(l);
       if (m < 0.06) return [];
       return [{ vel: clamp(0.2 + m), midi: this.degreeToMidi(Math.floor(m * 5), 36 + 12 * l.octave), x: 160, y: 90 }];
     }
@@ -405,6 +422,29 @@ export class Mixer {
   // Event notes play at once, or on the next 16th when the layer is locked to the beat.
   eventTime(l) {
     return l.lock && Tone.Transport.state === 'started' ? Tone.Transport.nextSubdivision('16n') : Tone.now() + 0.02;
+  }
+
+  // How much moves in a motion layer's box (or the whole picture, for older layers without flow yet).
+  motionLevel(l) {
+    return this.motionLevels.get(l.id) ?? this.inputs.motion;
+  }
+
+  // Motion flow for each motion layer, every new video frame: levels, and hits for layers set to hits.
+  motionFrame(results) {
+    for (const [id, r] of results) {
+      this.motionLevels.set(id, r.level);
+      if (!r.hit || !this.playing) continue;
+      const l = this.layers.find((x) => x.id === id);
+      if (!l?.on || !motionHits(l) || Math.random() >= l.chance) continue;
+      const info = instrumentInfo(l.inst);
+      if (info.kind !== 'struck') continue;
+      // The direction it was moving picks the note: eight directions, eight steps of the scale
+      // (straight down is the root). Harder hits play louder.
+      const turn = (((Math.PI / 2 - r.hit.angle) / (2 * Math.PI)) * 8 + 16) % 8;
+      const midi = this.degreeToMidi(Math.round(turn) % 8, 48 + 12 * l.octave);
+      const b = l.source.box || { x0: 0, x1: 320, y0: 0, y1: 180 };
+      this.strike(l, clamp(0.3 + 0.7 * r.hit.strength), midi, this.eventTime(l), (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2);
+    }
   }
 
   // A vehicle was recognized on the road.

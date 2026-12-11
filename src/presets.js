@@ -31,6 +31,10 @@ function cleanSource(s) {
   }
   if (t === 'zone') return { type: t, zone: int(s.zone, 1, 4, 1) };
   if (t === 'wire') return { type: t, x0: num(s.x0, 0, W, 0), y0: num(s.y0, 0, H, 0), x1: num(s.x1, 0, W, W), y1: num(s.y1, 0, H, H), degree: int(s.degree, 0, 15, 0) };
+  if (t === 'motion') {
+    const b = s.box && typeof s.box === 'object' ? { x0: num(s.box.x0, 0, W, 0), y0: num(s.box.y0, 0, H, 0), x1: num(s.box.x1, 0, W, W), y1: num(s.box.y1, 0, H, H) } : null;
+    return { type: t, mode: oneOf(s.mode, ['hits', 'beat'], 'beat'), sens: num(s.sens, 0, 1, 0.5), ...(b && b.x1 > b.x0 && b.y1 > b.y0 ? { box: b } : {}) };
+  }
   if (t === 'signal') return { type: t, signal: oneOf(s.signal, Object.keys(SIGNALS), 'scan'), apply: oneOf(s.apply, Object.keys(APPLY), 'shape'), y: num(s.y, 0.02, 0.98, 0.6) };
   return { type: t };
 }
@@ -204,17 +208,17 @@ export const EXAMPLES = [
     format: FORMAT, version: VERSION, name: 'Airport ambient',
     globals: { root: 2, scale: 'Lydian', bpm: 60 }, camera: null,
     layers: [
-      L({ type: 'signal', signal: 'vector', apply: 'chord', y: 0.6 }, { name: 'Color wheel', inst: 'pad', vol: 0.5, fx: fx(['reverb']) }),
+      L({ type: 'signal', signal: 'vector', apply: 'chord', y: 0.6 }, { name: 'Vectorscope', inst: 'pad', vol: 0.5, fx: fx(['reverb']) }),
       L({ type: 'light' }, { name: 'Light', inst: 'drone', vol: 0.45, fx: fx(['reverb']) }),
       L({ type: 'vehicles' }, { name: 'Vehicles', inst: 'piano', vol: 0.6, chance: 0.5, fx: fx(['echo', 'reverb']) }),
-      L({ type: 'signal', signal: 'levels', apply: 'eq', y: 0.6 }, { name: 'Levels EQ', inst: 'none', vol: 0.4, fx: fx() }),
+      L({ type: 'signal', signal: 'levels', apply: 'eq', y: 0.6 }, { name: 'Waveform monitor', inst: 'none', vol: 0.4, fx: fx() }),
     ],
   },
   {
     format: FORMAT, version: VERSION, name: 'Polyrhythm glass',
     globals: { root: 4, scale: 'Whole tone', bpm: 84 }, camera: null,
     layers: [
-      L({ type: 'signal', signal: 'detail', apply: 'chord', y: 0.6 }, { name: 'Detail', inst: 'glass', vol: 0.5, rhythm: 'pattern', steps: 5, pattern: [1, 0, 1, 0, 0], fx: fx(['echo', 'reverb']) }),
+      L({ type: 'signal', signal: 'detail', apply: 'chord', y: 0.6 }, { name: 'Spectrum waterfall', inst: 'glass', vol: 0.5, rhythm: 'pattern', steps: 5, pattern: [1, 0, 1, 0, 0], fx: fx(['echo', 'reverb']) }),
       L({ type: 'motion' }, { name: 'Metal', inst: 'metal', vol: 0.5, rhythm: 'pattern', steps: 7, pattern: [1, 0, 0, 1, 0, 1, 0], fx: fx(['reverb']) }),
       L({ type: 'motion' }, { name: 'Rim', inst: 'rim', vol: 0.5, rhythm: 'pattern', steps: 4, pattern: [0, 0, 1, 0], fx: fx() }),
       L({ type: 'light' }, { name: 'Light', inst: 'strings', vol: 0.35, fx: fx(['reverb', 'filter']) }),

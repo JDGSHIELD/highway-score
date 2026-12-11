@@ -16,6 +16,7 @@ export class ZoneMap {
     this.map = new Uint8Array(W * H);
     this.camId = null;
     this.version = 0;
+    this.custom = false; // true once zones were painted for this camera (not the rough default)
   }
 
   defaults() {
@@ -25,6 +26,7 @@ export class ZoneMap {
       const id = y < H * 0.3 ? 1 : y < H * 0.42 ? 2 : ROAD;
       this.map.fill(id, y * W, (y + 1) * W);
     }
+    this.custom = false;
     this.version++;
   }
 
@@ -32,7 +34,7 @@ export class ZoneMap {
     this.camId = camId;
     try {
       const saved = localStorage.getItem(`zones:${camId}`);
-      if (saved && decode(saved, this.map)) { this.version++; return; }
+      if (saved && decode(saved, this.map)) { this.custom = true; this.version++; return; }
     } catch { /* storage unavailable: use defaults */ }
     this.defaults();
   }
@@ -53,6 +55,7 @@ export class ZoneMap {
   }
 
   line(a, b, r, id) {
+    this.custom = true;
     const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / (r / 2)));
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;

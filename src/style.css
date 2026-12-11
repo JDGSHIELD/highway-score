@@ -204,6 +204,7 @@ footer a { color: inherit; }
 
 .layer { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--panel); transition: opacity .2s, border-color .15s, box-shadow .15s; }
 .layer.sounding { border-color: var(--sw); box-shadow: 0 0 0 1px var(--sw); }
+.scope.monitor { height: 112px; }
 .scope { display: block; width: 100%; height: 64px; margin-top: 8px; border-radius: 6px; background: var(--meter-bg); color: var(--ink); }
 .empty-state { grid-column: 1 / -1; }
 .layer.off { opacity: 0.55; }
@@ -222,6 +223,7 @@ footer a { color: inherit; }
 .layer-name { display: grid; line-height: 1.25; }
 .layer-name strong { font-size: 14px; }
 .layer-name em { font-style: normal; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.layer-acts { display: flex; }
 .icon { background: none; border: 0; color: var(--muted); width: 32px; height: 32px; border-radius: 6px; }
 .layer-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: center; margin-top: 8px; }
 .layer-row select { padding: 6px 8px; }
@@ -243,6 +245,7 @@ footer a { color: inherit; }
   .layer-top .badge { display: none; }
   .layer-name em { display: none; }
   .scope { height: 48px; }
+  .scope.monitor { height: 90px; }
   .layer-row { grid-template-columns: 1fr; gap: 4px; }
   .chip { padding: 2px 8px; font-size: 12px; min-height: 26px; }
   .fx-amts, .more { grid-template-columns: 1fr; }
@@ -368,3 +371,82 @@ main > *, .stage, .panel, .tools, .palette-wrap, .monitors, .history { min-width
   background: var(--accent); color: var(--accent-ink); font-weight: 600; font-size: 15px; cursor: pointer;
 }
 body.touring .dock { display: none !important; }
+/* ---------- record and stream ---------- */
+.rec-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 10px; }
+.rec-bar select { width: auto; padding: 5px 8px; font-size: 13px; }
+.rec {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 34px;
+  background: transparent; color: var(--ink); border: 1px solid var(--line); border-radius: 999px;
+  padding: 5px 14px 5px 10px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.rec i { width: 11px; height: 11px; border-radius: 50%; background: #e5484d; flex: none; }
+.rec[aria-pressed="true"] { border-color: #e5484d; background: rgba(229, 72, 77, 0.12); }
+.rec[aria-pressed="true"] i { animation: rec-blink 1s steps(2, start) infinite; }
+.rec:disabled { opacity: 0.5; cursor: default; }
+@keyframes rec-blink { to { visibility: hidden; } }
+.rec-hint { font-size: 12px; color: var(--muted); }
+.cam-spot { display: none; }
+
+/* Stream mode: picture left, layers right, nothing else. Fixed places so OBS crops never move. */
+body.stream { display: grid; grid-template-columns: minmax(0, 1fr) 400px; height: 100vh; overflow: hidden; }
+body.stream > header, body.stream .about, body.stream > footer, body.stream .dock,
+body.stream .panel, body.stream .palette-wrap, body.stream .history,
+body.stream .rec-hint, body.stream .legend { display: none !important; }
+body.stream main { grid-column: 1; grid-row: 1; display: block; max-width: none; margin: 0; padding: 16px; overflow-y: auto; min-height: 0; }
+body.stream .mixer { grid-column: 2; grid-row: 1; max-width: none; margin: 0; padding: 16px 16px 16px 0; display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
+body.stream .layers { grid-template-columns: 1fr; gap: 6px; }
+body.stream .layer.pinned { order: -1; margin-bottom: 6px; }
+body.stream .layer:not(.pinned) > :not(.layer-top) { display: none; }
+body.stream .layer:not(.pinned) { padding: 6px 10px; cursor: pointer; }
+body.stream .layer:not(.pinned):hover { border-color: var(--muted); }
+body.stream .cam-spot {
+  display: grid; place-items: center; flex: none; aspect-ratio: 16 / 9; margin-top: auto;
+  position: sticky; bottom: 0; border: 1px dashed var(--line); border-radius: 12px;
+  background: var(--bg); color: var(--muted); font-size: 12px;
+}
+body.stream .layers { margin-bottom: 12px; }
+@media (max-width: 900px) {
+  body.stream { display: block; height: auto; overflow: visible; }
+  body.stream .mixer { padding: 0 12px 16px; }
+  body.stream .cam-spot { position: static; }
+}
+
+/* Your camera, as a bubble you can drag. */
+.face {
+  position: fixed; right: 24px; bottom: 24px; z-index: 50; width: 200px; height: 200px;
+  border-radius: 50%; overflow: hidden; border: 4px solid var(--accent); background: #000;
+  cursor: grab; touch-action: none; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+}
+.face[hidden] { display: none; }
+.face video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); pointer-events: none; }
+.rec-bar #cam-btn[aria-pressed="true"], .rec-bar #mic-btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.rec-bar select { max-width: 100%; }
+
+/* Stream mode keeps the monitors, compact, under the picture. */
+body.stream .frame { max-width: calc((100vh - 500px) * 16 / 9); margin: 0 auto; }
+body.stream .monitors { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+body.stream .mon figcaption span, body.stream .mon-line, body.stream .mon-play { display: none; }
+body.stream .tool-hint { display: none; }
+
+/* Mic level, and device pickers */
+.mic-meter { display: inline-block; width: 90px; height: 10px; border-radius: 5px; background: var(--meter-bg); overflow: hidden; vertical-align: middle; }
+.mic-meter[hidden] { display: none; }
+.mic-meter i { display: block; height: 100%; width: 0; background: #3fae5d; transition: width 60ms linear; }
+.mic-meter i.hot { background: #e5484d; }
+.rec-bar #cam-dev, .rec-bar #mic-dev { width: auto; max-width: 180px; }
+.rec-hint.warn { color: #e5484d; font-weight: 600; flex-basis: 100%; }
+body.stream .rec-bar .rec-hint.warn { display: block !important; }
+
+/* Voice panel */
+.voice-panel { margin-top: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.voice-panel[hidden] { display: none; }
+.vp-row { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; }
+.vp-row .ghost { margin-left: auto; }
+.vp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px 18px; margin-top: 12px; }
+.vp-slider { display: grid; gap: 4px; font-size: 13px; }
+.vp-slider span { display: flex; justify-content: space-between; gap: 8px; }
+.vp-slider output { color: var(--muted); font-variant-numeric: tabular-nums; }
+.vp-slider small { color: var(--muted); font-size: 11px; line-height: 1.3; }
+.vp-slider input:disabled { opacity: 0.4; }
+.vp-note { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
+body.stream .voice-panel { max-height: 40vh; overflow-y: auto; }
