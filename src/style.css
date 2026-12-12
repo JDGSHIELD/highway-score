@@ -452,3 +452,17 @@ body.stream .voice-panel { max-height: 40vh; overflow-y: auto; }
 
 .face canvas { width: 100%; height: 100%; display: block; }
 .face canvas[hidden], .face video[hidden] { display: none; }
+
+/* the keep: what a take leaves you with */
+.takes { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.takes header { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+.takes header .icon { margin-left: auto; }
+.takes-list { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; }
+.takes figure { margin: 0; width: min(260px, 100%); }
+.takes figure video { display: block; width: 100%; aspect-ratio: var(--ar, auto); background: #000; border-radius: 8px; object-fit: contain; }
+.takes figure audio { width: 100%; }
+.takes figcaption { font-size: 13px; color: var(--muted); margin: 6px 0; }
+.takes .row { display: flex; gap: 8px; }
+.takes .row > * { padding: 6px 12px; border-radius: 8px; border: 1px solid var(--accent); font-size: 14px; text-decoration: none; }
+.takes .row button { background: var(--accent); color: var(--accent-ink); }
+.takes .row a { color: var(--accent); }

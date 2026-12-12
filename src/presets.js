@@ -166,8 +166,9 @@ export async function decodeMix(code) {
   } catch { return null; }
 }
 
-export async function shareLink(mix) {
-  const url = new URL(location.href);
+// base: where the link opens. The page's own address by default; the keep passes the studio's.
+export async function shareLink(mix, base = location.href) {
+  const url = new URL(base);
   url.hash = mix.camera ? mix.camera : '';
   url.search = '';
   url.searchParams.set('mix', await encodeMix(mix));
