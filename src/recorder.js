@@ -180,14 +180,16 @@ export class Recorder {
     requestAnimationFrame(draw);
   }
 
-  // "Donner Pass · 7,239 ft · 12 Dec 2026, 4:12 pm": where the road is, and when the take began.
+  // "Donner Pass · 12 Dec 2026, 4:12 pm" or "I-405, Van Nuys · …": where the road is, and when the take began.
   dated(sep = ' · ') {
     const c = this.camera(), d = this.when || new Date();
-    const date = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-    const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).toLowerCase();
+    // The road's own time (every camera is in California), not the visitor's; your own video keeps yours.
+    const tz = c ? { timeZone: 'America/Los_Angeles' } : {};
+    const date = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', ...tz });
+    const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', ...tz }).toLowerCase();
     const ft = `${c?.elevation?.toLocaleString('en-US')} ft`;
     const named = (this.title() || '').includes(ft); // the camera's name often carries its elevation already
-    const where = c && c.elevation ? [c.routeName?.split(' · ')[1] || c.route || c.name, ...(named ? [] : [ft])] : [];
+    const where = c && c.elevation ? [c.where || c.routeName?.split(' · ')[1] || c.route || c.name, ...(named ? [] : [ft])] : [];
     return [...where, `${date}, ${time}`].join(sep);
   }
 
