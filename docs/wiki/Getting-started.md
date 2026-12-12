@@ -29,6 +29,6 @@ No layers? The empty mixer has **Or load a starter mix** (vehicles on piano, a k
 ▸ More: effect amounts, chance, octave, note, lock to beat, save/load sound
 ```
 
-**Signal layers draw their scope differently on purpose.** Their scope shows the signal's shape right now, so left to right is *along the signal* (left to right of the picture, dark to light, coarse to fine, or around the color wheel), not time. The axis is labelled at the bottom. Every other layer scrolls over time.
+**Monitor layers show their monitor.** An oscilloscope, waveform monitor, vectorscope or spectrum waterfall layer draws the same picture as that monitor under the video, with marks in the layer's color for what it takes, then what that becomes and the sound coming out. Every other layer scrolls over time.
 
 The card border lights in the layer's color while it is sounding, and the swatch flashes on every note.

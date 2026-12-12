@@ -141,12 +141,27 @@ export function readSignals(data, scanYs = []) {
   };
 }
 
+// One name per signal, everywhere: the monitor rack, the Reads menu, layer names, the wiki.
+// Ordered as the monitors sit under the picture.
 export const SIGNALS = {
-  scan: { label: 'Scan line', hint: 'Brightness along one line of the picture, like an oscilloscope.' },
-  levels: { label: 'Levels', hint: 'How much of the picture is dark, mid and bright.' },
-  detail: { label: 'Detail', hint: 'Coarse shapes vs fine detail, like a spectrum analyzer.' },
-  vector: { label: 'Color wheel', hint: 'Which hues are in the picture and how strong, like a vectorscope.' },
+  scan: {
+    label: 'Oscilloscope', sub: 'one scan line as a video signal',
+    hint: 'One line of the picture as a video signal. The layer hears the brightness along the bright part of the line (after the sync pulse and color burst).',
+  },
+  levels: {
+    label: 'Waveform monitor', sub: 'brightness across the frame',
+    hint: 'How bright every part of the picture is. The layer hears how much of the picture sits at each brightness: the monitor squashed sideways, shown on its right edge.',
+  },
+  vector: {
+    label: 'Vectorscope', sub: 'color as angle and strength',
+    hint: 'Which colors are in the picture and how strong: angle is hue, distance from the middle is saturation. The layer hears how much there is of each hue.',
+  },
+  detail: {
+    label: 'Spectrum waterfall', sub: 'coarse to fine detail, over time',
+    hint: 'How much coarse shape and fine texture the picture has, scrolling down over time. The layer hears the newest row, at the top.',
+  },
 };
+export const SIGNAL_LABELS = Object.values(SIGNALS).map((s) => s.label);
 // The use each signal is best suited to. Others still work and are listed as experimental.
 export const BEST = { scan: ['shape'], levels: ['eq'], detail: ['shape', 'eq'], vector: ['chord'] };
 

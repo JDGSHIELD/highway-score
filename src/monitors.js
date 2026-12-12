@@ -1,16 +1,29 @@
 // A TV engineer's monitor rack under the picture: four live views of the video
 // as a signal. Each one has a button that turns what it shows into a layer.
+// Layer cards for these signals copy the same pictures, so a layer looks like its monitor.
 import { W, H, masked } from './analysis.js';
+import { SIGNALS } from './signals.js';
 
-const MW = 240, MH = 135;
+export const MW = 240, MH = 135;
+// Where the picture starts on the oscilloscope trace (after the sync pulse and color burst).
+export const SCOPE_ACTIVE = 0.16;
 const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
 
+// Titles come from SIGNALS so the rack and the layers can never disagree.
 export const MONITORS = [
-  { id: 'scope', title: 'Oscilloscope', sub: 'one scan line as a video signal', signal: 'scan', apply: 'shape', inst: 'drone' },
-  { id: 'wfm', title: 'Waveform monitor', sub: 'brightness across the frame', signal: 'levels', apply: 'eq', inst: 'none' },
-  { id: 'vec', title: 'Vectorscope', sub: 'color as angle and strength', signal: 'vector', apply: 'chord', inst: 'pad' },
-  { id: 'fall', title: 'Spectrum waterfall', sub: 'coarse to fine detail, over time', signal: 'detail', apply: 'shape', inst: 'pad' },
-];
+  { id: 'scope', signal: 'scan', apply: 'shape', inst: 'drone' },
+  { id: 'wfm', signal: 'levels', apply: 'eq', inst: 'none' },
+  { id: 'vec', signal: 'vector', apply: 'chord', inst: 'pad' },
+  { id: 'fall', signal: 'detail', apply: 'shape', inst: 'pad' },
+].map((m) => ({ ...m, title: SIGNALS[m.signal].label, sub: SIGNALS[m.signal].sub }));
+
+// Where one of the vector signal's 12 bins points on the vectorscope, as a fraction of the canvas.
+// Bins are scope angles rotated so red is bin 0 (red sits at about 103° on a vectorscope).
+export function vecBinPoint(bin, reach = 0.82) {
+  const a = ((103 + bin * 30) * Math.PI) / 180;
+  const R = (MH / 2 - 6) * reach;
+  return [(MW / 2 + Math.cos(a) * R) / MW, (MH / 2 - Math.sin(a) * R) / MH];
+}
 
 function glow(hist, w, h, rgb, gamma = 0.45) {
   let max = 0;
@@ -38,11 +51,16 @@ export class Monitors {
     root.innerHTML = MONITORS.map((m) => `<figure class="mon">
       <figcaption><b>${m.title}</b><span>${m.sub}</span></figcaption>
       <canvas width="${MW}" height="${MH}" data-mon="${m.id}" aria-label="${m.title}"></canvas>
-      ${m.id === 'scope' ? `<label class="mon-line">Line <input type="range" min="0.02" max="0.98" step="0.01" value="${this.scanY}" data-scan-y></label>` : ''}
+      ${m.id === 'scope' ? `<label class="mon-line">Line height <input type="range" min="0.02" max="0.98" step="0.01" value="${this.scanY}" data-scan-y></label>` : ''}
       <button class="mon-play" data-play="${m.id}">+ Play this</button>
     </figure>`).join('');
     this.ctx = Object.fromEntries(MONITORS.map((m) => [m.id, root.querySelector(`[data-mon="${m.id}"]`).getContext('2d')]));
     this.fall = new ImageData(MW, MH);
+    // Oscilloscopes at other heights, for layers whose scan line isn't the one on the rack.
+    this.extra = document.createElement('canvas');
+    this.extra.width = MW; this.extra.height = MH;
+    this.extraCtx = this.extra.getContext('2d');
+    this.extraKey = '';
     this.lineInput = root.querySelector('[data-scan-y]');
     this.lineInput.addEventListener('input', (e) => { this.scanY = Number(e.target.value); onLine?.(this.scanY); });
     root.addEventListener('click', (e) => {
@@ -51,8 +69,20 @@ export class Monitors {
     });
   }
 
+  // The monitor picture a layer reading this signal should show (at its own scan line).
+  canvasFor(signal, y) {
+    const id = MONITORS.find((m) => m.signal === signal)?.id;
+    if (!id || !this.px) return null;
+    if (id !== 'scope' || Math.abs(y - this.scanY) < 0.005) return this.ctx[id].canvas;
+    const key = `${this.frame}:${y}`;
+    if (key !== this.extraKey) { this.scope(this.px, this.extraCtx, y); this.extraKey = key; }
+    return this.extra;
+  }
+
   draw(data, signals) {
     const px = data.data;
+    this.px = px;
+    this.frame = (this.frame || 0) + 1;
     this.scope(px);
     this.wfm(px);
     this.vec(px);
@@ -60,15 +90,14 @@ export class Monitors {
   }
 
   // One line of the picture as an analog video signal: sync pulse, color burst, then brightness.
-  scope(px) {
-    const g = this.ctx.scope;
+  scope(px, g = this.ctx.scope, scanY = this.scanY) {
     const ire = (v) => MH - 12 - ((v + 40) / 160) * (MH - 22);
     g.fillStyle = '#06120a'; g.fillRect(0, 0, MW, MH);
     g.strokeStyle = '#1d4a2b'; g.lineWidth = 1;
     for (const v of [-40, 0, 100]) { g.beginPath(); g.moveTo(0, ire(v)); g.lineTo(MW, ire(v)); g.stroke(); }
-    const y = Math.round(clamp(this.scanY) * (H - 1));
+    const y = Math.round(clamp(scanY) * (H - 1));
     const pts = [];
-    const sync = MW * 0.08, burst = MW * 0.08, act0 = sync + burst;
+    const sync = MW * SCOPE_ACTIVE / 2, burst = sync, act0 = sync + burst;
     for (let x = 0; x < MW; x++) {
       let v;
       if (x < 3) v = 0;
