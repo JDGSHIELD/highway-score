@@ -30,7 +30,7 @@ requestAnimationFrame ──► draw picture, overlays, monitors, LayerUI.animat
 | `mixer.js` | `Mixer`: per-layer audio chains, pitch mapping, `update` (continuous), `tick`/`step` (clocked), `vehicle`/`wire` (events). Also `SOURCES`, `SCALES`, `FX`, `newLayer`, `defaultPattern` |
 | `layers-ui.js` | Layer cards, picker, scopes, pattern grid, per-layer sound save/load |
 | `instruments.js` | `INSTRUMENTS` list and `makeInstrument(id, out, wave)`; all share `play/hold/releaseAll/dispose` |
-| `signals.js` | `readSignals` → scan lines, levels, detail, color wheel; each `{ wave[64], bands[8], partials[16] }` |
+| `signals.js` | `readSignals` → scan lines (oscilloscope), levels (waveform monitor), detail (spectrum waterfall), vector (vectorscope); each `{ wave[64], bands[8], partials[16] }` |
 | `monitors.js` | The monitor rack drawings and their **+ Play this** presets |
 | `presets.js` | Mix/sound format, cleaning untrusted input, local shelves, share-link encoding, examples |
 | `presets-ui.js` | The Save & share panel |
