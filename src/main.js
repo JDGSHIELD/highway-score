@@ -8,7 +8,7 @@ import { playStream } from './video.js';
 import { Mixer, newLayer, SCALES, NOTE_NAMES } from './mixer.js';
 import { Palette } from './palette.js';
 import { Flow } from './flow.js';
-import { readSignals } from './signals.js';
+import { readSignals, SIGNALS, APPLY } from './signals.js';
 import { Monitors } from './monitors.js';
 import { LayerUI, swatchOf, describe } from './layers-ui.js';
 import { cleanLayers, decodeMix, mixOf, shareLink } from './presets.js';
@@ -1169,7 +1169,33 @@ const recorder = new Recorder({
   swatch: swatchOf,
   instLabel: (l) => INSTRUMENTS.find((i) => i.id === l.inst)?.label || '',
   camera: () => (state.cam && state.cam.elevation ? state.cam : null),
+  rules: () => `${NOTE_NAMES[mixer.root] ?? ''} ${String(mixer.scale).toLowerCase()} · ${mixer.bpm} bpm`,
+  line: (l) => scoreLine(l),
 });
+
+// A layer as a line of a score someone could play again: what it listens to, where, and what plays.
+function where(x, y) {
+  const h = x < W / 3 ? 'left' : x > (2 * W) / 3 ? 'right' : 'centre';
+  const v = y < H / 3 ? 'top' : y > (2 * H) / 3 ? 'bottom' : 'middle';
+  if (v === 'middle') return h === 'centre' ? 'the middle' : `the ${h}`;
+  return h === 'centre' ? `the ${v}` : `the ${v} ${h}`;
+}
+function scoreLine(l) {
+  const s = l.source || {};
+  const heard = {
+    color: () => `${colorName(hsvOf(s.rgb)).toLowerCase()} in the picture`,
+    zone: () => `the ${ZONES[s.zone - 1]?.name.toLowerCase()}, on the pulse`,
+    vehicles: () => 'every vehicle',
+    wire: () => `vehicles crossing a line from ${where(s.x0, s.y0)} to ${where(s.x1, s.y1)}`,
+    motion: () => `${s.mode === 'hits' ? 'sudden movement' : 'movement, on the beat'}${s.box ? ` in a box at ${where((s.box.x0 + s.box.x1) / 2, (s.box.y0 + s.box.y1) / 2)}` : ', anywhere'}`,
+    light: () => 'the light',
+    signal: () => `the ${SIGNALS[s.signal]?.label.toLowerCase()}, as ${APPLY[s.apply]?.label.toLowerCase()}`,
+    score: () => 'the original score',
+  }[s.type]?.() || s.type;
+  const inst = INSTRUMENTS.find((i) => i.id === l.inst)?.label || '';
+  const steps = l.rhythm === 'pattern' && l.pattern ? `, ${l.pattern.map((on) => (on ? 'x' : '.')).join('')}` : '';
+  return inst && l.inst !== 'none' ? `${heard} → ${inst.toLowerCase()}${steps}` : heard;
+}
 
 // A take's links open the studio, where every layer it writes can be read. (Main doesn't read them
 // all yet; when the studio and main are one page, this becomes https://highway-score.joedigi.us/.)

@@ -69,8 +69,8 @@ export class Recorder {
   // editing(): { id, at, what } for the layer you last touched. describe(l): what it listens to.
   // camera(): the camera playing ({ name, route, routeName, elevation }), or null for your own video.
   constructor({ picture, face, layers = () => [], title = () => '', swatch = () => ACCENT, instLabel = (l) => l.inst,
-    editing = () => ({}), describe = () => '', faceFx = null, camera = () => null }) {
-    Object.assign(this, { picture, face, layers, title, swatch, instLabel, editing, describe, faceFx, camera });
+    editing = () => ({}), describe = () => '', faceFx = null, camera = () => null, rules = () => '', line = null }) {
+    Object.assign(this, { picture, face, layers, title, swatch, instLabel, editing, describe, faceFx, camera, rules, line });
     this.rec = null;
     this.mic = null;
     this.onAutoStop = null;
@@ -270,8 +270,11 @@ export class Recorder {
   drawFeed(ctx, { W, H }) {
     const text = textOn(ctx), strip = 196;
     ctx.fillStyle = BG; ctx.fillRect(0, 0, W, H);
-    if (this.endAt) return this.cover(ctx, this.picture, this.picture.width, this.picture.height, 0, 0, W, H);
-    this.cover(ctx, this.picture, this.picture.width, this.picture.height, 0, 0, W, H - strip);
+    // The whole road, fitted to the width (never cropped: tripwires near the edges are part of the score).
+    const ph = Math.round(W * this.picture.height / this.picture.width);
+    const py = Math.max(0, Math.round((H - strip - ph) / 2));
+    ctx.drawImage(this.picture, 0, py, W, ph);
+    if (this.endAt) return;
     const top = H - strip;
     text(this.dated(), M + 6, top + 50, 28, MUTED, 500);
     let x = M + 6, y = top + 108, line = 0;
@@ -310,7 +313,19 @@ export class Recorder {
     text(HOME, x, H - 40, 22, MUTED, 500);
   }
 
-  // The last seconds: the road keeps going under the mix, written out as a score anyone can play again.
+  // Splits text into lines that fit a width.
+  wrap(ctx, t, w) {
+    const out = []; let cur = '';
+    for (const word of t.split(' ')) {
+      const next = cur ? `${cur} ${word}` : word;
+      if (cur && ctx.measureText(next).width > w) { out.push(cur); cur = word; } else cur = next;
+    }
+    if (cur) out.push(cur);
+    return out;
+  }
+
+  // The last seconds: the road keeps going under the mix, written out as a score anyone can play again:
+  // where and when, the key, scale and tempo, then each layer that's on, from its real settings.
   drawScore(ctx, { W, H }, p) {
     const text = textOn(ctx), k = Math.min(W, H) / 1080, a = Math.min(1, p / 0.12);
     ctx.save();
@@ -318,24 +333,31 @@ export class Recorder {
     ctx.globalAlpha = a;
     const on = this.layers().filter((l) => l.on);
     const x = Math.round(W * 0.09), w = W - 2 * x;
-    const lineH = 48 * k, rows = on.length * 2;
-    let y = Math.max(140 * k, (H - (150 * k + rows * lineH + 60 * k)) / 2);
+    const nameH = 46 * k, lineH = 38 * k, gap = 16 * k;
+    // Lay it out first, so the block can sit in the middle.
+    ctx.font = `500 ${28 * k}px ${FONT}`;
+    const rows = on.map((l, i) => ({ l, i, lines: this.wrap(ctx, this.line ? this.line(l) : [this.describe(l), this.instLabel(l)].filter(Boolean).join(' → '), w) }));
+    const head = 50 * k + 40 * k + 40 * k + 50 * k;
+    const bottom = H - 110 * k;
+    let used = 0, shown = 0;
+    for (const r of rows) { const h = nameH + r.lines.length * lineH + gap; if (head + used + h > bottom - 120 * k && shown) break; used += h; shown++; }
+    let y = Math.max(120 * k, (H - head - used) / 2);
     ctx.font = `700 ${48 * k}px ${FONT}`;
     text(this.fit(ctx, this.title() || 'your video', w), x, y, 48 * k, INK, 700);
     y += 50 * k;
     text(this.dated(), x, y, 28 * k, MUTED, 500);
-    y += 86 * k;
-    const room = Math.floor((H - 120 * k - y) / (lineH * 2 + 14 * k));
-    on.slice(0, Math.max(1, room)).forEach((l, i) => {
+    y += 40 * k;
+    const rules = this.rules();
+    if (rules) text(rules, x, y, 28 * k, MUTED, 500);
+    y += 90 * k;
+    for (const r of rows.slice(0, shown)) {
       ctx.font = `700 ${36 * k}px ${FONT}`;
-      text(this.fit(ctx, `${i + 1}. ${l.name}`, w), x, y, 36 * k, this.swatch(l), 700);
-      y += lineH;
-      ctx.font = `500 ${28 * k}px ${FONT}`;
-      const what = [this.describe(l), this.instLabel(l)].filter(Boolean).join(' → ');
-      text(this.fit(ctx, what, w), x, y - 4 * k, 28 * k, INK, 500);
-      y += lineH + 14 * k;
-    });
-    if (on.length > room && room > 0) text(`and ${on.length - room} more`, x, y, 26 * k, MUTED, 500);
+      text(this.fit(ctx, `${r.i + 1}. ${r.l.name}`, w), x, y, 36 * k, this.swatch(r.l), 700);
+      y += nameH;
+      for (const t of r.lines) { text(t, x, y - 6 * k, 28 * k, INK, 500); y += lineH; }
+      y += gap;
+    }
+    if (shown < on.length) text(`and ${on.length - shown} more`, x, y, 26 * k, MUTED, 500);
     if (!on.length) text('silence.', x, y, 36 * k, MUTED, 500);
     text(HOME, W / 2, H - 56 * k, 24 * k, MUTED, 500, 'center');
     ctx.restore();
