@@ -11,7 +11,7 @@ import { Flow } from './flow.js';
 import { readSignals } from './signals.js';
 import { Monitors } from './monitors.js';
 import { LayerUI, swatchOf, describe } from './layers-ui.js';
-import { cleanLayers, decodeMix } from './presets.js';
+import { cleanLayers, decodeMix, mixOf, shareLink } from './presets.js';
 import { PresetsUI } from './presets-ui.js';
 import { Tour } from './tour.js';
 
@@ -19,7 +19,8 @@ import { Tour } from './tour.js';
 inject();
 import { INSTRUMENTS } from './instruments.js';
 import { FaceFX, LOOKS } from './face-fx.js';
-import { Recorder, recordingSupported, tabCaptureSupported, download } from './recorder.js';
+import { Recorder, FRAMES, recordingSupported, tabCaptureSupported, download } from './recorder.js';
+import { offer, ext, stamp } from './rec.js';
 import { MediaIn } from './media-in.js';
 import { VoiceUI } from './voice-ui.js';
 
@@ -1167,7 +1168,30 @@ const recorder = new Recorder({
   title: () => $('camera').selectedOptions[0]?.textContent?.trim() || '',
   swatch: swatchOf,
   instLabel: (l) => INSTRUMENTS.find((i) => i.id === l.inst)?.label || '',
+  camera: () => (state.cam && state.cam.elevation ? state.cam : null),
 });
+
+// A take's links open the studio, where every layer it writes can be read. (Main doesn't read them
+// all yet; when the studio and main are one page, this becomes https://highway-score.joedigi.us/.)
+const SCORE_HOME = 'https://studio-highway-score.joedigi.us/';
+
+async function showTakes(files) {
+  if (!files?.length) return notify('That take came out empty.');
+  const on = mixer.layers.filter((l) => l.on);
+  const link = on.length
+    ? await shareLink(mixOf({ name: presetsUI.nameNow(), layers: mixer.layers, root: mixer.root, scale: mixer.scale, bpm: mixer.bpm, camera: state.cam?.id }), SCORE_HOME)
+    : SCORE_HOME;
+  const when = stamp();
+  const n = offer($('takes-list'), files, {
+    name: (f) => `highway-score-${f.item.key}-${when}.${ext(f.type)}`,
+    caption: (f) => FRAMES[f.item.key]?.label || 'Sound',
+    text: link,
+  });
+  $('takes-hint').textContent = n > 1 ? 'One take, every frame. Share sends the file with a link to your mix.' : 'Share sends the file with a link to your mix.';
+  $('takes').hidden = false;
+  $('takes').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+$('takes-close').addEventListener('click', () => { $('takes').hidden = true; $('takes-list').replaceChildren(); });
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 let recTimer = 0;
 if (!recordingSupported()) {
@@ -1183,12 +1207,15 @@ async function stopRecording() {
   if (!recorder.recording) return;
   const btn = $('rec');
   clearInterval(recTimer);
+  btn.querySelector('span').textContent = recorder.mode === 'audio' || recorder.mode === 'tab' || recorder.mode === 'picture' ? 'Saving…' : 'The score…';
+  btn.disabled = true;
+  const out = await recorder.stop();
+  btn.disabled = false;
   btn.setAttribute('aria-pressed', 'false');
-  btn.querySelector('span').textContent = 'Saving…';
-  const file = await recorder.stop();
   btn.querySelector('span').textContent = 'Record';
   $('rec-mode').disabled = false;
-  if (file) { download(file); notify(`Saved ${file.name}`); }
+  if (out?.files) showTakes(out.files);
+  else if (out) { download(out); notify(`Saved ${out.name}`); }
 }
 recorder.onAutoStop = stopRecording; // "Stop sharing" in the browser bar ends the take
 
@@ -1196,7 +1223,7 @@ $('rec').addEventListener('click', async () => {
   if (recorder.recording) return stopRecording();
   const btn = $('rec');
   const mode = $('rec-mode').value;
-  if (mode === 'vertical' || mode === 'tab') await media.ensureForTake();
+  if (mode === 'tiktok' || mode === 'every' || mode === 'tab') await media.ensureForTake();
   if (!mixer.layers.some((l) => l.on)) notify('No layers are on yet, so the take will be silent. Add a layer or load a starter mix.');
   if (!mixer.playing) {
     $('listen').textContent = 'Starting…';

@@ -1,13 +1,29 @@
 // Records what Highway Score plays, straight from the audio graph (no speakers),
-// plus your mic if it's on. The picture can be:
-//   'vertical' — a 1080×1920 TikTok frame drawn by the app itself, so it works on phones too:
-//                the live picture on top, the tools (monitors and the layers playing) in the middle,
-//                your camera as a strip along the bottom
-//   'tab'      — the whole tab as you see it (laptop only)
-//   'picture'  — just the picture canvas
-//   'audio'    — no picture
+// plus your mic if it's on. A take is for somewhere: the visitor's keep.
+//   'tiktok'    — 1080×1920, drawn by the app itself, so it works on phones too: the live picture
+//                 on top, the tools (monitors and the layers playing) in the middle, your camera
+//                 as a strip along the bottom
+//   'instagram' — 1080×1350: the picture, and a strip naming the layers that are on
+//   'youtube'   — 1920×1080: the picture, and the layers in a column beside it
+//   'every'     — all three from one take (laptops)
+//   'audio'     — no picture
+// Every video ends on the score: for its last three seconds the road keeps playing under the mix
+// written out, layer by layer, so the take carries the instructions to play it again.
+// The files are made by rec.js (the feverdream house's recorder) and offered with share / keep it.
+// Two plain modes stay for Joseph, outside the keep:
+//   'tab'       — the whole tab as you see it (laptop only)
+//   'picture'   — just the picture canvas
 import * as Tone from 'tone';
 import { FX } from './mixer.js';
+import { record } from './rec.js';
+
+export const FRAMES = {
+  tiktok: { W: 1080, H: 1920, label: 'TikTok · Reels · Shorts' },
+  instagram: { W: 1080, H: 1350, label: 'Instagram feed' },
+  youtube: { W: 1920, H: 1080, label: 'YouTube · X' },
+};
+const ENDING = 3000; // ms of score at the end of every video
+const HOME = 'highway-score.joedigi.us';
 
 const SHOW_EDIT = 7000; // ms a layer stays up after you last touch it
 
@@ -40,34 +56,73 @@ const M = 24;
 const HEAD = 200;   // under the app's own tabs on TikTok/Reels: a quiet title band
 const STRIP = 420;  // your camera, full width
 const FOOT = 110;
+const FONT = 'ui-sans-serif, system-ui, -apple-system, sans-serif';
+const textOn = (ctx) => (t, x, y, size, color, weight = 600, align = 'left') => {
+  ctx.font = `${weight} ${size}px ${FONT}`;
+  ctx.fillStyle = color; ctx.textAlign = align; ctx.fillText(t, x, y);
+};
 const INK = '#e8efee', MUTED = '#8aa3a1', ACCENT = '#7fb3b0', BG = '#0d1112', CARD = '#151b1c';
 
 export class Recorder {
   // picture: the #view canvas. face: the <video> showing your camera.
   // layers(): the layers, for the tools strip. title(): the camera's name.
   // editing(): { id, at, what } for the layer you last touched. describe(l): what it listens to.
+  // camera(): the camera playing ({ name, route, routeName, elevation }), or null for your own video.
   constructor({ picture, face, layers = () => [], title = () => '', swatch = () => ACCENT, instLabel = (l) => l.inst,
-    editing = () => ({}), describe = () => '', faceFx = null }) {
-    Object.assign(this, { picture, face, layers, title, swatch, instLabel, editing, describe, faceFx });
+    editing = () => ({}), describe = () => '', faceFx = null, camera = () => null }) {
+    Object.assign(this, { picture, face, layers, title, swatch, instLabel, editing, describe, faceFx, camera });
     this.rec = null;
     this.mic = null;
     this.onAutoStop = null;
   }
 
-  get recording() { return !!this.rec && this.rec.state === 'recording'; }
+  get recording() { return !!this.take || (!!this.rec && this.rec.state === 'recording'); }
+  get ending() { return !!this.endAt; }
   elapsed() { return this.recording ? (performance.now() - this.started) / 1000 : 0; }
   setMic(stream) { this.mic = stream; }
 
-  async start(mode = 'vertical') {
+  // The mix as a stream, plus the mic if it's on (into the file only, never the speakers).
+  tapAudio() {
+    const ctx = Tone.getContext().rawContext;
+    const tap = ctx.createMediaStreamDestination();
+    Tone.getDestination().connect(tap);
+    this.cleanups.push(() => { try { Tone.getDestination().disconnect(tap); } catch { /* gone */ } });
+    if (this.mic) {
+      const src = ctx.createMediaStreamSource(this.mic);
+      src.connect(tap);
+      this.cleanups.push(() => src.disconnect());
+    }
+    return tap.stream;
+  }
+
+  async start(mode = 'tiktok') {
     if (this.recording) return;
     this.mode = mode;
     this.cleanups = [];
+    this.endAt = 0;
+    if (mode === 'tab' || mode === 'picture') return this.startPlain(mode);
+
+    this.when = new Date();
+    const keys = mode === 'every' ? Object.keys(FRAMES) : FRAMES[mode] ? [mode] : [];
+    const items = keys.map((key) => ({ key, ...FRAMES[key], canvas: Object.assign(document.createElement('canvas'), { width: FRAMES[key].W, height: FRAMES[key].H }) }));
+    if (items.length) this.loop(items);
+    const audio = this.tapAudio();
+    const take = record(items.length ? items : [{ key: 'sound', canvas: null, label: 'Sound' }], audio,
+      { videoBitsPerSecond: items.length > 1 ? 6_000_000 : 10_000_000, audioBitsPerSecond: 256_000 });
+    if (!take.count) {
+      for (const c of this.cleanups) c();
+      throw new Error('this browser could not start the recorder');
+    }
+    this.take = take;
+    this.started = performance.now();
+  }
+
+  // Tab and picture: one plain file, as before.
+  async startPlain(mode) {
 
     // Video first: the tab-share prompt is the step most likely to be cancelled.
     let videoTracks = [];
-    if (mode === 'vertical') {
-      videoTracks = this.compose().getVideoTracks();
-    } else if (mode === 'tab') {
+    if (mode === 'tab') {
       const display = await navigator.mediaDevices.getDisplayMedia({
         video: { frameRate: 30, displaySurface: 'browser' },
         audio: false, // the mix comes from the audio graph, clean
@@ -82,123 +137,208 @@ export class Recorder {
       videoTracks = this.picture.captureStream(30).getVideoTracks();
     }
 
-    // Audio: the mix, plus the mic if it's on.
-    const ctx = Tone.getContext().rawContext;
-    const tap = ctx.createMediaStreamDestination();
-    Tone.getDestination().connect(tap);
-    this.cleanups.push(() => { try { Tone.getDestination().disconnect(tap); } catch { /* gone */ } });
-    if (this.mic) {
-      const src = ctx.createMediaStreamSource(this.mic);
-      src.connect(tap); // into the file only, never the speakers
-      this.cleanups.push(() => src.disconnect());
-    }
-
+    const audioTracks = this.tapAudio().getAudioTracks();
     const video = videoTracks.length > 0;
     const type = pickType(video ? VIDEO_TYPES : AUDIO_TYPES);
     const opts = type ? { mimeType: type } : {};
     if (video) Object.assign(opts, { videoBitsPerSecond: mode === 'picture' ? 8_000_000 : 12_000_000, audioBitsPerSecond: 256_000 });
     else opts.audioBitsPerSecond = 256_000;
     this.chunks = [];
-    this.rec = new MediaRecorder(new MediaStream([...videoTracks, ...tap.stream.getAudioTracks()]), opts);
+    this.rec = new MediaRecorder(new MediaStream([...videoTracks, ...audioTracks]), opts);
     this.rec.ondataavailable = (e) => { if (e.data.size) this.chunks.push(e.data); };
     this.rec.start(1000);
     this.started = performance.now();
   }
 
-  // Draws the 9:16 frame straight from the app's canvases: no tab sharing, so phones can do it.
-  compose() {
-    const out = Object.assign(document.createElement('canvas'), { width: VW, height: VH });
-    const ctx = out.getContext('2d');
+  // Draws every frame of the take from the app's canvases, once per screen refresh.
+  loop(items) {
     let running = true;
     this.cleanups.push(() => { running = false; });
     const known = new Set(this.layers().map((l) => l.id));
     const added = new Map(); // id -> when it appeared during the take
-    const text = (t, x, y, size, color, weight = 600, align = 'left') => {
-      ctx.font = `${weight} ${size}px ui-sans-serif, system-ui, -apple-system, sans-serif`;
-      ctx.fillStyle = color; ctx.textAlign = align; ctx.fillText(t, x, y);
-    };
-    const cover = (src, sw, sh, x, y, w, h, mirror) => {
-      const k = Math.max(w / sw, h / sh), cw = w / k, ch = h / k;
-      ctx.save();
-      if (mirror) { ctx.translate(x + w, y); ctx.scale(-1, 1); x = 0; y = 0; }
-      ctx.drawImage(src, (sw - cw) / 2, (sh - ch) / 2, cw, ch, x, y, w, h);
-      ctx.restore();
-    };
-
     const draw = () => {
       if (!running) return;
-      ctx.fillStyle = BG;
-      ctx.fillRect(0, 0, VW, VH);
-
-      // Title band.
-      text('Highway Score', M + 6, 120, 44, INK, 700);
-      const cam = this.title();
-      if (cam) text(cam, M + 6, 168, 30, MUTED, 500);
-      const t = performance.now() / 1000;
-      ctx.fillStyle = Math.floor(t * 1.2) % 2 ? '#e5484d' : '#7a2427';
-      ctx.beginPath(); ctx.arc(VW - M - 92, 108, 10, 0, Math.PI * 2); ctx.fill();
-      text('LIVE', VW - M - 6, 120, 30, INK, 700, 'right');
-
-      // Live feed: the picture, with the paint, tripwires and zones on it.
-      const ph = Math.round(VW * this.picture.height / this.picture.width);
-      ctx.drawImage(this.picture, 0, HEAD, VW, ph);
-
-      // Your camera, a strip along the bottom.
-      const face = this.face && this.face.srcObject && this.face.videoWidth ? this.face : null;
-      const stripTop = VH - FOOT - (face ? STRIP : 0);
-      if (face && this.faceFx?.active) ctx.drawImage(this.faceFx.canvas, 0, stripTop, VW, STRIP);
-      else if (face) cover(face, face.videoWidth, face.videoHeight, 0, stripTop, VW, STRIP, true);
-
-      // Tools: the four monitors, then the layers that are playing.
-      let y = HEAD + ph + M;
-      const mons = [...document.querySelectorAll('.monitors canvas[data-mon]')].slice(0, 4);
-      if (mons.length) {
-        const gap = 12, w = (VW - 2 * M - gap * (mons.length - 1)) / mons.length;
-        const h = Math.round(w * (mons[0].height / mons[0].width));
-        mons.forEach((c, i) => {
-          const x = M + i * (w + gap);
-          ctx.fillStyle = CARD; ctx.fillRect(x, y, w, h);
-          ctx.drawImage(c, x, y, w, h);
-        });
-        y += h + M;
-      }
-      // New layers during the take count as edits: "+ new layer".
       const now = performance.now();
+      // New layers during the take count as edits: "+ new layer".
       for (const l of this.layers()) if (!known.has(l.id)) { known.add(l.id); added.set(l.id, now); }
       const ed = this.editing();
       let focus = null, why = '', since = -Infinity;
       if (ed.id && now - ed.at < SHOW_EDIT) { focus = this.layers().find((l) => l.id === ed.id); why = ed.what; since = ed.at; }
       for (const [id, at] of added) if (now - at < SHOW_EDIT && at >= since) { focus = this.layers().find((l) => l.id === id); why = '+ new layer'; since = at; }
-
-      if (focus) y += this.drawEdit(ctx, text, focus, why, y, Math.min(stripTop - M - y, 420), (now - since) / SHOW_EDIT) + 14;
-
-      const rowH = focus ? 66 : 86, room = stripTop - M - y;
-      const on = this.layers().filter((l) => l.on && l !== focus).slice(0, Math.max(0, Math.floor(room / (rowH + 10))));
-      for (const l of on) {
-        ctx.fillStyle = CARD; ctx.fillRect(M, y, VW - 2 * M, rowH);
-        ctx.fillStyle = this.swatch(l); ctx.fillRect(M, y, 10, rowH);
-        if (focus) {
-          text(l.name, M + 34, y + 43, 30, INK, 700);
-          text(this.instLabel(l), M + 380, y + 43, 26, MUTED, 500);
-        } else {
-          text(l.name, M + 34, y + 38, 34, INK, 700);
-          text(this.instLabel(l), M + 34, y + 72, 26, MUTED, 500);
-        }
-        const scope = document.querySelector(`canvas[data-scope="${l.id}"]`);
-        if (scope && scope.width) {
-          const sw = 360, sh = rowH - 16;
-          ctx.drawImage(scope, VW - M - sw - 8, y + 8, sw, sh);
-        }
-        y += rowH + 10;
+      const edit = focus ? { focus, why, age: (now - since) / SHOW_EDIT } : null;
+      for (const it of items) {
+        const ctx = it.canvas.getContext('2d');
+        ctx.save();
+        if (it.key === 'tiktok') this.drawTall(ctx, it, edit);
+        else if (it.key === 'instagram') this.drawFeed(ctx, it);
+        else this.drawWide(ctx, it);
+        ctx.restore();
+        if (this.endAt) this.drawScore(ctx, it, (now - this.endAt) / ENDING);
       }
-      if (!on.length && !focus) focus = null;
-      if (!on.length && !this.layers().some((l) => l.on) && !focus) text('silence. add a layer.', VW / 2, y + 60, 32, MUTED, 500, 'center');
-
-      text('highway-score.josephdigiuseppe.fun', VW / 2, VH - 44, 30, ACCENT, 600, 'center');
       requestAnimationFrame(draw);
     };
     requestAnimationFrame(draw);
-    return out.captureStream(30);
+  }
+
+  // "Donner Pass · 7,239 ft · 12 Dec 2026, 4:12 pm": where the road is, and when the take began.
+  dated(sep = ' · ') {
+    const c = this.camera(), d = this.when || new Date();
+    const date = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+    const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).toLowerCase();
+    const where = c && c.elevation ? [c.routeName?.split(' · ')[1] || c.route || c.name, `${c.elevation.toLocaleString('en-US')} ft`] : [];
+    return [...where, `${date}, ${time}`].join(sep);
+  }
+
+  // Fits text into a width, with an ellipsis.
+  fit(ctx, t, w) {
+    if (ctx.measureText(t).width <= w) return t;
+    while (t.length > 1 && ctx.measureText(t + '…').width > w) t = t.slice(0, -1);
+    return t + '…';
+  }
+
+  cover(ctx, src, sw, sh, x, y, w, h, mirror = false) {
+    const k = Math.max(w / sw, h / sh), cw = w / k, ch = h / k;
+    ctx.save();
+    if (mirror) { ctx.translate(x + w, y); ctx.scale(-1, 1); x = 0; y = 0; }
+    ctx.drawImage(src, (sw - cw) / 2, (sh - ch) / 2, cw, ch, x, y, w, h);
+    ctx.restore();
+  }
+
+  // 9:16: the camera and the date on top, the picture, the tools, your face along the bottom.
+  drawTall(ctx, { W: VW, H: VH }, edit) {
+    const text = textOn(ctx);
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, VW, VH);
+
+    if (!this.endAt) {
+      text(this.title() || 'your video', M + 6, 112, 42, INK, 700);
+      text(this.dated(), M + 6, 162, 30, MUTED, 500);
+    }
+
+    // Live feed: the picture, with the paint, tripwires and zones on it.
+    const ph = Math.round(VW * this.picture.height / this.picture.width);
+    ctx.drawImage(this.picture, 0, HEAD, VW, ph);
+
+    // Your camera, a strip along the bottom.
+    const face = this.face && this.face.srcObject && this.face.videoWidth ? this.face : null;
+    const stripTop = VH - FOOT - (face ? STRIP : 0);
+    if (face && this.faceFx?.active) ctx.drawImage(this.faceFx.canvas, 0, stripTop, VW, STRIP);
+    else if (face) this.cover(ctx, face, face.videoWidth, face.videoHeight, 0, stripTop, VW, STRIP, true);
+    if (this.endAt) return; // under the score: the road and the player, nothing else
+
+    // Tools: the four monitors, then the layers that are playing.
+    let y = HEAD + ph + M;
+    const mons = [...document.querySelectorAll('.monitors canvas[data-mon]')].slice(0, 4);
+    if (mons.length) {
+      const gap = 12, w = (VW - 2 * M - gap * (mons.length - 1)) / mons.length;
+      const h = Math.round(w * (mons[0].height / mons[0].width));
+      mons.forEach((c, i) => {
+        const x = M + i * (w + gap);
+        ctx.fillStyle = CARD; ctx.fillRect(x, y, w, h);
+        ctx.drawImage(c, x, y, w, h);
+      });
+      y += h + M;
+    }
+    const focus = edit?.focus || null;
+    if (focus) y += this.drawEdit(ctx, text, focus, edit.why, y, Math.min(stripTop - M - y, 420), edit.age) + 14;
+
+    const rowH = focus ? 66 : 86, room = stripTop - M - y;
+    const on = this.layers().filter((l) => l.on && l !== focus).slice(0, Math.max(0, Math.floor(room / (rowH + 10))));
+    for (const l of on) {
+      ctx.fillStyle = CARD; ctx.fillRect(M, y, VW - 2 * M, rowH);
+      ctx.fillStyle = this.swatch(l); ctx.fillRect(M, y, 10, rowH);
+      if (focus) {
+        text(l.name, M + 34, y + 43, 30, INK, 700);
+        text(this.instLabel(l), M + 380, y + 43, 26, MUTED, 500);
+      } else {
+        text(l.name, M + 34, y + 38, 34, INK, 700);
+        text(this.instLabel(l), M + 34, y + 72, 26, MUTED, 500);
+      }
+      const scope = document.querySelector(`canvas[data-scope="${l.id}"]`);
+      if (scope && scope.width) {
+        const sw = 360, sh = rowH - 16;
+        ctx.drawImage(scope, VW - M - sw - 8, y + 8, sw, sh);
+      }
+      y += rowH + 10;
+    }
+    if (!on.length && !this.layers().some((l) => l.on) && !focus) text('silence. add a layer.', VW / 2, y + 60, 32, MUTED, 500, 'center');
+
+    text(HOME, VW / 2, VH - 44, 24, MUTED, 500, 'center');
+  }
+
+  // 4:5: the picture, and a strip under it naming the layers that are on, each in its swatch.
+  drawFeed(ctx, { W, H }) {
+    const text = textOn(ctx), strip = 196;
+    ctx.fillStyle = BG; ctx.fillRect(0, 0, W, H);
+    if (this.endAt) return this.cover(ctx, this.picture, this.picture.width, this.picture.height, 0, 0, W, H);
+    this.cover(ctx, this.picture, this.picture.width, this.picture.height, 0, 0, W, H - strip);
+    const top = H - strip;
+    text(this.dated(), M + 6, top + 50, 28, MUTED, 500);
+    let x = M + 6, y = top + 108, line = 0;
+    ctx.font = `600 30px ${FONT}`;
+    for (const l of this.layers().filter((l) => l.on)) {
+      const w = 26 + ctx.measureText(l.name).width + 34;
+      if (x + w > W - M && x > M + 6) { if (++line > 1) break; x = M + 6; y += 50; }
+      ctx.fillStyle = this.swatch(l); ctx.beginPath(); ctx.arc(x + 9, y - 10, 9, 0, Math.PI * 2); ctx.fill();
+      text(l.name, x + 26, y, 30, INK, 600);
+      x += w;
+    }
+    if (!this.layers().some((l) => l.on)) text('silence.', M + 6, y, 30, MUTED, 500);
+    text(HOME, W - M - 6, top + 50, 22, MUTED, 500, 'right');
+  }
+
+  // 16:9: the picture, and the layers in a column beside it, like a programme.
+  drawWide(ctx, { W, H }) {
+    const text = textOn(ctx), col = 480, pw = W - col;
+    ctx.fillStyle = BG; ctx.fillRect(0, 0, W, H);
+    if (this.endAt) return this.cover(ctx, this.picture, this.picture.width, this.picture.height, 0, 0, W, H);
+    this.cover(ctx, this.picture, this.picture.width, this.picture.height, 0, 0, pw, H);
+    const x = pw + 36, w = col - 72;
+    ctx.font = `700 34px ${FONT}`;
+    text(this.fit(ctx, this.title() || 'your video', w), x, 76, 34, INK, 700);
+    this.dated('\n').split('\n').forEach((t, i) => text(t, x, 120 + i * 34, 26, MUTED, 500));
+    let y = 250;
+    for (const l of this.layers().filter((l) => l.on)) {
+      if (y > H - 120) break;
+      ctx.fillStyle = this.swatch(l); ctx.fillRect(x, y - 28, 8, 64);
+      ctx.font = `700 30px ${FONT}`;
+      text(this.fit(ctx, l.name, w - 24), x + 24, y, 30, INK, 700);
+      text(this.instLabel(l), x + 24, y + 34, 24, MUTED, 500);
+      y += 92;
+    }
+    if (!this.layers().some((l) => l.on)) text('silence.', x, y, 30, MUTED, 500);
+    text(HOME, x, H - 40, 22, MUTED, 500);
+  }
+
+  // The last seconds: the road keeps going under the mix, written out as a score anyone can play again.
+  drawScore(ctx, { W, H }, p) {
+    const text = textOn(ctx), k = Math.min(W, H) / 1080, a = Math.min(1, p / 0.12);
+    ctx.save();
+    ctx.fillStyle = `rgba(13,17,18,${0.66 * a})`; ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = a;
+    const on = this.layers().filter((l) => l.on);
+    const x = Math.round(W * 0.09), w = W - 2 * x;
+    const lineH = 48 * k, rows = on.length * 2;
+    let y = Math.max(140 * k, (H - (150 * k + rows * lineH + 60 * k)) / 2);
+    ctx.font = `700 ${48 * k}px ${FONT}`;
+    text(this.fit(ctx, this.title() || 'your video', w), x, y, 48 * k, INK, 700);
+    y += 50 * k;
+    text(this.dated(), x, y, 28 * k, MUTED, 500);
+    y += 86 * k;
+    const room = Math.floor((H - 120 * k - y) / (lineH * 2 + 14 * k));
+    on.slice(0, Math.max(1, room)).forEach((l, i) => {
+      ctx.font = `700 ${36 * k}px ${FONT}`;
+      text(this.fit(ctx, `${i + 1}. ${l.name}`, w), x, y, 36 * k, this.swatch(l), 700);
+      y += lineH;
+      ctx.font = `500 ${28 * k}px ${FONT}`;
+      const what = [this.describe(l), this.instLabel(l)].filter(Boolean).join(' → ');
+      text(this.fit(ctx, what, w), x, y - 4 * k, 28 * k, INK, 500);
+      y += lineH + 14 * k;
+    });
+    if (on.length > room && room > 0) text(`and ${on.length - room} more`, x, y, 26 * k, MUTED, 500);
+    if (!on.length) text('silence.', x, y, 36 * k, MUTED, 500);
+    text(HOME, W / 2, H - 56 * k, 24 * k, MUTED, 500, 'center');
+    ctx.restore();
   }
 
   // The layer you're working on, big: what it is, what you just changed, its effects, its sound.
@@ -258,8 +398,22 @@ export class Recorder {
     return h;
   }
 
-  // Resolves with { blob, name } once the file is finished.
-  stop() {
+  // Keep takes: the score plays out over the road, then resolves with { files } from rec.js.
+  // Plain takes: resolves with { blob, name }.
+  async stop() {
+    if (this.take) {
+      if (this.endAt) return null;
+      if (this.mode !== 'audio') { this.endAt = performance.now(); await new Promise((r) => setTimeout(r, ENDING)); }
+      const take = this.take;
+      const files = await take.stop();
+      this.take = null; this.endAt = 0;
+      for (const c of this.cleanups) c();
+      return { files };
+    }
+    return this.stopPlain();
+  }
+
+  stopPlain() {
     if (!this.rec) return Promise.resolve(null);
     const rec = this.rec;
     this.rec = null;
