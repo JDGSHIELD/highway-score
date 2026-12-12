@@ -2,7 +2,7 @@
 
 The Sierra passes, read as aleatoric music.
 
-Live Caltrans video from Donner Pass, Echo Summit and Lake Tahoe (District 3, every streaming camera above 3,000 ft) is analyzed in the browser. The rules are fixed and the road decides what plays: weather and light set the harmony, and every passing vehicle plays a note. Visitors can paint on the video, and the music hears the paint as part of the road.
+Live Caltrans video is analyzed in the browser: the Sierra passes (Donner Pass, Echo Summit and Lake Tahoe; District 3, every streaming camera above 3,000 ft), Los Angeles (District 7, the 405 among them) and the Bay Area (District 4). The rules are fixed and the road decides what plays: weather and light set the harmony, and every passing vehicle plays a note. Visitors can paint on the video, and the music hears the paint as part of the road.
 
 ## Layers (the instrument)
 
