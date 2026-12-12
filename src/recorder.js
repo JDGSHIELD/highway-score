@@ -185,7 +185,9 @@ export class Recorder {
     const c = this.camera(), d = this.when || new Date();
     const date = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
     const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).toLowerCase();
-    const where = c && c.elevation ? [c.routeName?.split(' · ')[1] || c.route || c.name, `${c.elevation.toLocaleString('en-US')} ft`] : [];
+    const ft = `${c?.elevation?.toLocaleString('en-US')} ft`;
+    const named = (this.title() || '').includes(ft); // the camera's name often carries its elevation already
+    const where = c && c.elevation ? [c.routeName?.split(' · ')[1] || c.route || c.name, ...(named ? [] : [ft])] : [];
     return [...where, `${date}, ${time}`].join(sep);
   }
 
