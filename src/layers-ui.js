@@ -5,6 +5,7 @@ import { MW, MH, SCOPE_ACTIVE, vecBinPoint } from './monitors.js';
 import { SOURCES, FX, SCALES, NOTE_NAMES, RHYTHMIC, STEP_COUNTS, defaultPattern, newLayer, copyLayer, motionHits } from './mixer.js';
 import { ZONES } from './zones.js';
 import { sounds, soundOf, applySound } from './presets.js';
+import { ev } from './events.js';
 
 // Best uses first, the rest under Experimental.
 function applyOptions(s) {
@@ -122,6 +123,7 @@ export class LayerUI {
     const b = e.target.closest('[data-add]');
     if (!b) return;
     const type = b.dataset.add;
+    ev('Layer Added', { type });
     this.picker.hidden = true;
     if (type === 'color') return this.onPick();
     if (type === 'wire') return this.onWire();
@@ -217,7 +219,7 @@ export class LayerUI {
   }
 
   click(e) {
-    if (e.target.closest('[data-starter]')) return this.starter();
+    if (e.target.closest('[data-starter]')) { ev('Starter Mix Loaded'); return this.starter(); }
     const l = this.find(e.target);
     if (!l) return;
     const act = e.target.closest('[data-act]')?.dataset.act;

@@ -1,5 +1,6 @@
 // The "Save & share" panel above the layers: your saved mixes, examples,
 // share links, files, and the sounds saved from layer cards.
+import { ev } from './events.js';
 import { mixes, sounds, mixOf, shareLink, downloadMix, readMixFile, EXAMPLES, cleanMix } from './presets.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -55,8 +56,8 @@ export class PresetsUI {
     if (!mix) return;
     const url = await shareLink(mix);
     try {
-      if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: `Highway Score · ${mix.name}`, url });
-      else { await navigator.clipboard.writeText(url); this.notify(`Link to “${mix.name}” copied.`); }
+      if (navigator.share && matchMedia('(pointer: coarse)').matches) { await navigator.share({ title: `Highway Score · ${mix.name}`, url }); ev('Mix Shared', { method: 'share sheet', layers: mix.layers.length }); }
+      else { await navigator.clipboard.writeText(url); this.notify(`Link to “${mix.name}” copied.`); ev('Mix Shared', { method: 'copy link', layers: mix.layers.length }); }
     } catch (err) {
       if (err?.name !== 'AbortError') prompt('Copy this link', url);
     }
@@ -67,11 +68,12 @@ export class PresetsUI {
     const t = e.target.closest('[data-load],[data-share],[data-del-mix],[data-del-sound]');
     if (act === 'save') {
       const m = this.mixNow();
+      if (m) ev('Mix Saved', { layers: m.layers.length });
       if (m) { this.notify(mixes.save(m) ? `Saved “${m.name}”.` : 'This browser would not save it (storage is full or blocked).'); this.render(); }
     } else if (act === 'share') this.share(this.mixNow());
-    else if (act === 'download') { const m = this.mixNow(); if (m) downloadMix(m); }
+    else if (act === 'download') { const m = this.mixNow(); if (m) { downloadMix(m); ev('Mix Downloaded'); } }
     if (!t) return;
-    if (t.dataset.load) { const m = this.pick(t.dataset.load); if (m) { this.lastName = m.name; this.load(m); } }
+    if (t.dataset.load) { const m = this.pick(t.dataset.load); if (m) { ev('Mix Loaded', t.dataset.load.startsWith('ex') ? { from: 'example', mix: m.name } : { from: 'saved' }); this.lastName = m.name; this.load(m); } }
     if (t.dataset.share) this.share(this.pick(t.dataset.share));
     if (t.dataset.delMix && confirm('Delete this saved mix? This cannot be undone.')) { mixes.remove(mixes.list()[Number(t.dataset.delMix)]?.name); this.render(); }
     if (t.dataset.delSound) { sounds.remove(t.dataset.delSound); this.render(); }
@@ -82,6 +84,7 @@ export class PresetsUI {
     const m = await readMixFile(e.target.files?.[0]);
     e.target.value = '';
     if (!m) return this.notify('That file is not a Highway Score mix.');
+    ev('Mix Loaded', { from: 'file' });
     this.lastName = m.name;
     this.load(m);
   }
