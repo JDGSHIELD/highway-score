@@ -1,4 +1,5 @@
 import { inject } from '@vercel/analytics';
+import { ev } from './events.js';
 import { W, H, analyze, sample, setCaptionMask } from './analysis.js';
 import { ZONES, ZoneMap, zoneStats, zoneLayers } from './zones.js';
 import { loadCameras, loadImage } from './cameras.js';
@@ -708,16 +709,16 @@ async function openSharedMix() {
   params.delete('mix');
   history.replaceState(null, '', `${location.pathname}${params.size ? `?${params}` : ''}${location.hash}`);
   const mix = await decodeMix(code);
-  if (!mix) return notify('That shared link could not be read. It may have been cut short.');
-  if (!mixer.layers.length) return applyMix(mix);
+  if (!mix) { ev('Shared Mix Opened', { result: 'unreadable' }); return notify('That shared link could not be read. It may have been cut short.'); }
+  if (!mixer.layers.length) { ev('Shared Mix Opened', { result: 'loaded' }); return applyMix(mix); }
   const b = $('banner');
   b.innerHTML = '';
   const p = document.createElement('p');
   p.textContent = `Someone shared “${mix.name}” (${mix.layers.length} layers). Load it? It replaces your current layers; save yours first if you want to keep them.`;
   const yes = Object.assign(document.createElement('button'), { className: 'add', textContent: 'Load it' });
   const no = Object.assign(document.createElement('button'), { className: 'ghost', textContent: 'Keep mine' });
-  yes.onclick = () => { b.hidden = true; applyMix(mix); };
-  no.onclick = () => { b.hidden = true; };
+  yes.onclick = () => { b.hidden = true; ev('Shared Mix Opened', { result: 'accepted' }); applyMix(mix); };
+  no.onclick = () => { b.hidden = true; ev('Shared Mix Opened', { result: 'declined' }); };
   b.append(p, yes, no);
   b.hidden = false;
 }
@@ -1060,6 +1061,7 @@ $('upload').addEventListener('change', (e) => {
   const video = document.createElement('video');
   video.muted = true; video.playsInline = true; video.loop = true; video.src = url;
   state.stream = { video, stop() { video.pause(); video.removeAttribute('src'); video.load(); } };
+  ev('Own Video Loaded');
   state.cam = { id: 'upload', name: file.name, elevation: 5000, history: [], historyMinutes: 15 };
   state.mode = 'live';
   setCaptionMask(false);
@@ -1081,6 +1083,7 @@ $('listen').addEventListener('click', async () => {
     $('listen').textContent = 'Starting…';
     await mixer.start();
     $('listen').textContent = 'Stop';
+    ev('Play', { camera: state.cam?.id === 'upload' ? 'own video' : state.cam?.name ?? 'none', layers: mixer.layers.filter((l) => l.on).length });
   }
 });
 const fillIfEmpty = () => { if (!ui.layers.length) ui.starter(); };
@@ -1092,7 +1095,11 @@ const tour = new Tour({
 $('tour-again').addEventListener('click', () => tour.start());
 $('drift').addEventListener('click', () => (state.mode === 'drift' ? goLive() : startDrift()));
 $('live').addEventListener('click', goLive);
-$('camera').addEventListener('change', (e) => selectCamera(state.cameras.find((c) => c.id === e.target.value)));
+$('camera').addEventListener('change', (e) => {
+  const cam = state.cameras.find((c) => c.id === e.target.value);
+  if (cam) ev('Camera Selected', { camera: cam.name, route: cam.routeName });
+  selectCamera(cam);
+});
 
 /* ---------- record what it plays, and a layout for streaming ---------- */
 
@@ -1241,11 +1248,13 @@ async function stopRecording() {
   clearInterval(recTimer);
   btn.querySelector('span').textContent = recorder.mode === 'audio' || recorder.mode === 'tab' || recorder.mode === 'picture' ? 'Saving…' : 'The score…';
   btn.disabled = true;
+  const take = { mode: recorder.mode, seconds: Math.round(recorder.elapsed()) };
   const out = await recorder.stop();
   btn.disabled = false;
   btn.setAttribute('aria-pressed', 'false');
   btn.querySelector('span').textContent = 'Record';
   $('rec-mode').disabled = false;
+  ev('Recording Saved', take);
   if (out?.files) showTakes(out.files);
   else if (out) { download(out); notify(`Saved ${out.name}`); }
 }
@@ -1266,8 +1275,10 @@ $('rec').addEventListener('click', async () => {
     await recorder.start(mode);
   } catch (err) {
     notify(err.name === 'NotAllowedError' ? 'Recording cancelled.' : `Couldn’t start recording: ${err.message}`);
+    ev('Recording Failed', { mode, reason: err.name === 'NotAllowedError' ? 'cancelled' : 'error' });
     return;
   }
+  ev('Recording Started', { mode, layers: mixer.layers.filter((l) => l.on).length });
   btn.setAttribute('aria-pressed', 'true');
   $('rec-mode').disabled = true;
   const tick = () => { btn.querySelector('span').textContent = `Stop · ${fmtTime(recorder.elapsed())}`; };

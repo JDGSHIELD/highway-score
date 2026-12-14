@@ -1,6 +1,7 @@
 // First-visit tour: five pop-ups that point at the camera, the camera picker,
 // Play, the signal monitors and the layers. Shown once per browser; skipping
 // or finishing both count as seen. "Take the tour" in How it works replays it.
+import { ev } from './events.js';
 
 const SEEN_KEY = 'highway-score/tour';
 const GAP = 12;
@@ -94,7 +95,7 @@ export class Tour {
       const b = e.target.closest('[data-tour]');
       if (!b) return;
       const a = b.dataset.tour;
-      if (a === 'skip' || a === 'done') this.end();
+      if (a === 'skip' || a === 'done') { ev('Tour Ended', { how: a, step: this.i + 1 }); this.end(); }
       else if (a === 'back') this.go(this.i - 1);
       else if (a === 'next') this.next();
       else if (a === 'play') this.play(); // the Play click moves the tour on
